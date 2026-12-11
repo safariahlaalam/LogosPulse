@@ -1,6 +1,5 @@
-import { isTauri } from '@tauri-apps/api/core';
-
-export const IS_DESKTOP = isTauri();
+export const IS_DESKTOP =
+  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 export function getComputeEndpoint(): string {
   // Desktop uses local Python FastAPI sidecar; Vercel uses cloud API URL
