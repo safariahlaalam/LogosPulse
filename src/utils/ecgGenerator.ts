@@ -2,6 +2,7 @@ import {
   ClinicalSeverity,
   ClinicalTelemetry,
   LeadName,
+  MedicationClassItem,
   PatientContext,
 } from '../types/ecg';
 
@@ -22,18 +23,14 @@ export const SEVERITY_HEX: Record<ClinicalSeverity, string> = {
 };
 
 interface LeadMorphology {
-  p: number;   // P wave amplitude (mV)
-  q: number;   // Q wave amplitude (mV)
-  r: number;   // R wave amplitude (mV)
-  s: number;   // S wave amplitude (mV)
-  t: number;   // T wave amplitude (mV)
-  st: number;  // Baseline ST offset (mV)
+  p: number;
+  q: number;
+  r: number;
+  s: number;
+  t: number;
+  st: number;
 }
 
-/**
- * Anatomically realistic 12-lead voltage scaling (in mV).
- * Notice inverted complexes in aVR and classic R-wave progression across V1 -> V6.
- */
 const LEAD_PROFILES: Record<LeadName, LeadMorphology> = {
   I:   { p:  0.10, q: -0.05, r:  0.85, s: -0.10, t:  0.22, st: 0.00 },
   II:  { p:  0.15, q: -0.08, r:  1.25, s: -0.18, t:  0.32, st: 0.00 },
@@ -49,9 +46,21 @@ const LEAD_PROFILES: Record<LeadName, LeadMorphology> = {
   V6:  { p:  0.10, q: -0.07, r:  1.10, s: -0.08, t:  0.24, st: 0.00 },
 };
 
-/**
- * Evaluates a single Gaussian wave pulse.
- */
+const QT_PROLONGING_MEDS: MedicationClassItem[] = [
+  'Amiodarone',
+  'Sotalol',
+  'Procainamide',
+  'Dofetilide / Ibutilide',
+  'Macrolides',
+  'Fluoroquinolones',
+  'Azole Antifungals',
+  'Antipsychotics',
+  'TCAs',
+  'SSRIs',
+  'Ondansetron',
+  'Methadone',
+];
+
 function gaussian(x: number, mean: number, sigma: number, amplitude: number): number {
   const z = (x - mean) / sigma;
   return amplitude * Math.exp(-0.5 * z * z);
@@ -59,13 +68,13 @@ function gaussian(x: number, mean: number, sigma: number, amplitude: number): nu
 
 /**
  * Derives realistic clinical telemetry and interpretation hints
- * from the active PatientContext.
+ * from the expanded PatientContext.
  */
 export function evaluateClinicalTelemetry(ctx: PatientContext): ClinicalTelemetry {
   const ageYears = ctx.ageUnit === 'months' ? ctx.age / 12 : ctx.age;
   const notes: string[] = [];
 
-  // 1. Baseline Heart Rate adjusted for pediatric physiology & medications
+  // 1. Baseline Heart Rate adjusted for age, meds, presentation & comorbidities
   let hr = 72;
   if (ageYears < 1) {
     hr = 128;
@@ -79,69 +88,124 @@ export function evaluateClinicalTelemetry(ctx: PatientContext): ClinicalTelemetr
 
   if (ctx.medications.includes('Beta-blockers')) {
     hr -= 14;
-    notes.push('Beta-blocker effect: reduced resting sinus rate.');
+    notes.push('Beta-blocker active: reduced resting sinus rate.');
   }
-  if (ctx.medications.includes('Calcium Channel Blockers')) {
-    hr -= 6;
+  if (ctx.medications.includes('Diltiazem / Verapamil (Non-DHP CCB)')) {
+    hr -= 8;
   }
-  if (ctx.presentation === 'Palpitations') {
-    hr += 24;
-  } else if (ctx.presentation === 'Dyspnea') {
-    hr += 14;
-  } else if (ctx.presentation === 'Chest Pain') {
-    hr += 10;
+  if (ctx.medications.includes('Ivabradine')) {
+    hr -= 10;
+  }
+  if (ctx.medications.includes('Sympathomimetics / Pressors')) {
+    hr += 22;
+  }
+  if (ctx.systemicComorbidities.includes('Hypothermia')) {
+    hr -= 18;
+    notes.push('Hypothermia context: monitor for sinus bradycardia & Osborn J-waves.');
+  }
+  if (ctx.systemicComorbidities.includes('Hyperthyroidism')) {
+    hr += 18;
   }
 
-  hr = Math.max(44, Math.min(165, Math.round(hr)));
+  if (ctx.acutePresentations.includes('Palpitations')) hr += 24;
+  if (ctx.acutePresentations.includes('Dyspnea')) hr += 14;
+  if (ctx.acutePresentations.includes('Chest Pain / ACS')) hr += 10;
+
+  const isPaced =
+    ctx.cied.deviceType !== 'None' &&
+    ctx.cied.deviceType !== 'Implantable Loop Recorder (ILR)';
+  if (isPaced && hr < 60) {
+    hr = 60;
+    notes.push(`CIED (${ctx.cied.deviceType}) lower rate floor engaged.`);
+  }
+
+  hr = Math.max(40, Math.min(170, Math.round(hr)));
 
   // 2. Intervals (ms)
   let pr = 158;
-  if (ctx.medications.includes('Beta-blockers')) pr += 24;
+  if (ctx.medications.includes('Beta-blockers')) pr += 22;
   if (ctx.medications.includes('Digoxin')) pr += 20;
-  if (ctx.medications.includes('Calcium Channel Blockers')) pr += 16;
+  if (ctx.medications.includes('Diltiazem / Verapamil (Non-DHP CCB)')) pr += 18;
+  if (ctx.arrhythmiaHistory.includes('AV Block (1st/2nd/3rd)')) pr += 34;
 
   let qrs = 88;
-  if (ctx.medications.includes('Antiarrhythmics')) qrs += 18;
+  if (
+    ctx.medications.includes('Flecainide') ||
+    ctx.medications.includes('Procainamide') ||
+    ctx.medications.includes('TCAs')
+  ) {
+    qrs += 22;
+    notes.push('Sodium-channel blocking agent: monitor QRS widening.');
+  }
+  if (ctx.arrhythmiaHistory.includes('Bundle Branch Block (LBBB/RBBB)')) {
+    qrs += 38;
+  }
+  if (ctx.electrolyteAbnormalities.includes('Hyperkalemia')) {
+    qrs += 24;
+    notes.push('Hyperkalemia flagged: assess peaked T-waves and QRS widening.');
+  }
+  if (isPaced) {
+    qrs = Math.max(qrs, 132);
+  }
 
   const rrSec = 60 / hr;
-  // Base QT scaled physiologically with RR interval
   let qt = Math.round(392 * Math.sqrt(rrSec));
-  if (ctx.medications.includes('QT-Prolonging Agents')) {
-    qt += 44;
-    notes.push('QT-prolonging agent active: monitor QTc closely.');
+
+  const activeQtMeds = ctx.medications.filter((m) => QT_PROLONGING_MEDS.includes(m));
+  if (activeQtMeds.length > 0) {
+    qt += 36 + Math.min(32, (activeQtMeds.length - 1) * 18);
+    notes.push(`QT-prolonging agent(s) active (${activeQtMeds.join(', ')}): monitor QTc.`);
   }
-  if (ctx.medications.includes('Antiarrhythmics')) {
-    qt += 26;
+  if (
+    ctx.electrolyteAbnormalities.includes('Hypokalemia') ||
+    ctx.electrolyteAbnormalities.includes('Hypomagnesemia') ||
+    ctx.electrolyteAbnormalities.includes('Hypocalcemia')
+  ) {
+    qt += 32;
+    notes.push('Electrolyte imbalance predisposes to repolarization / QTc prolongation.');
+  }
+  if (ctx.channelopathies.includes('Long QT Syndrome')) {
+    qt += 48;
   }
   if (ctx.medications.includes('Digoxin')) {
     qt -= 18;
-    notes.push('Digoxin effect: mild scooped ST-T morphology simulated.');
+    notes.push('Digoxin effect: scooped ST-T depression simulated.');
   }
 
-  // Bazett's formula: QTc = QT / sqrt(RR in seconds)
   const qtc = Math.round(qt / Math.sqrt(rrSec));
   const qtcUpperLimit = ctx.sex === 'Female' ? 460 : 450;
 
-  // 3. Severity classification
+  // 3. Severity & Preliminary Rhythm Label
   let severity: ClinicalSeverity = 'normal';
-  let rhythmLabel = 'Normal Sinus Rhythm';
+  let rhythmLabel = isPaced ? `Paced Rhythm (${ctx.cied.deviceType})` : 'Normal Sinus Rhythm';
 
-  if (qtc >= 500) {
+  if (ctx.acutePresentations.includes('Cardiac Arrest') || qtc >= 500) {
     severity = 'critical';
-    rhythmLabel = 'Marked QTc Prolongation';
-    notes.push(`QTc ${qtc} ms exceeds critical 500 ms threshold.`);
-  } else if (ctx.presentation === 'Chest Pain' && ageYears >= 35) {
+    rhythmLabel =
+      qtc >= 500 ? 'Marked QTc Prolongation (≥500 ms)' : 'Cardiac Arrest — Critical Telemetry';
+    if (qtc >= 500) notes.push(`QTc ${qtc} ms exceeds critical 500 ms TdP threshold.`);
+  } else if (
+    (ctx.acutePresentations.includes('Chest Pain / ACS') && ageYears >= 30) ||
+    ctx.inflammatoryVascular.includes('Aortic Dissection') ||
+    ctx.electrolyteAbnormalities.includes('Hyperkalemia')
+  ) {
     severity = 'critical';
-    rhythmLabel = 'Sinus Rhythm — Acute Symptom Flag';
-    notes.push('Chest pain in adult context: prioritize ST-segment review.');
-  } else if (ctx.presentation === 'Syncope') {
+    rhythmLabel = isPaced
+      ? 'Paced Rhythm — Acute Clinical Red Flag'
+      : 'Sinus Rhythm — Acute Clinical Flag';
+    notes.push('High-acuity presentation/electrolyte context: prioritize ST-T & QRS review.');
+  } else if (
+    ctx.acutePresentations.includes('Syncope') ||
+    ctx.channelopathies.length > 0 ||
+    ctx.familyHistory.includes('Sudden Unexplained Cardiac Death (<50y)')
+  ) {
     severity = 'borderline';
-    rhythmLabel = 'Sinus Rhythm — Syncope Eval';
-    notes.push('Evaluate conduction intervals (PR/QRS/QTc) carefully.');
+    rhythmLabel = 'Sinus Rhythm — Syncope / Channelopathy Eval';
+    notes.push('Screen closely for Brugada, Long QT, HCM, or conduction disease.');
   } else if (qtc > qtcUpperLimit) {
     severity = 'borderline';
     rhythmLabel = 'Borderline QTc Prolongation';
-    notes.push(`QTc exceeds ${ctx.sex.toLowerCase()} reference (${qtcUpperLimit} ms).`);
+    notes.push(`QTc exceeds ${ctx.sex.toLowerCase()} upper reference (${qtcUpperLimit} ms).`);
   } else if (pr > 200) {
     severity = 'borderline';
     rhythmLabel = 'First-Degree AV Delay';
@@ -173,8 +237,7 @@ export function evaluateClinicalTelemetry(ctx: PatientContext): ClinicalTelemetr
 
 /**
  * Generates an instantaneous synthetic ECG voltage (in mV) for a specific lead
- * at time `tSeconds`, incorporating subtle respiratory sinus arrhythmia and
- * physiological baseline wander.
+ * at time `tSeconds`, incorporating patient-context-driven morphology changes.
  */
 export function sampleEcgVoltage(
   lead: LeadName,
@@ -184,15 +247,12 @@ export function sampleEcgVoltage(
 ): number {
   const profile = LEAD_PROFILES[lead];
 
-  // Subtle respiratory sinus arrhythmia (~0.22 Hz breathing cycle)
   const breathPhase = Math.sin(2 * Math.PI * 0.22 * tSeconds);
-  const effectiveBpm = telemetry.heartRateBpm + breathPhase * 2.5;
+  const effectiveBpm = telemetry.heartRateBpm + breathPhase * 2.2;
   const beatDuration = 60 / effectiveBpm;
 
-  // Phase within the current cardiac cycle [0, 1)
   const phase = ((tSeconds / beatDuration) % 1 + 1) % 1;
 
-  // Scale P and T positions slightly based on PR and QT intervals
   const prShift = (telemetry.prIntervalMs - 160) / 1000 / beatDuration;
   const qtShift = (telemetry.qtIntervalMs - 390) / 1000 / beatDuration;
 
@@ -202,30 +262,52 @@ export function sampleEcgVoltage(
   const sCenter = 0.425;
   const tCenter = Math.min(0.86, 0.67 + qtShift * 0.5);
 
-  // QRS width scales with telemetry.qrsDurationMs
   const qrsScale = telemetry.qrsDurationMs / 90;
+
+  // T-wave modifiers for Hyperkalemia (tall tented) or Hypokalemia (flattened)
+  let tMultiplier = 1.0;
+  let tSigma = 0.056;
+  if (ctx.electrolyteAbnormalities.includes('Hyperkalemia')) {
+    tMultiplier = 1.65;
+    tSigma = 0.036;
+  } else if (ctx.electrolyteAbnormalities.includes('Hypokalemia')) {
+    tMultiplier = 0.42;
+  }
 
   let mV = 0;
   mV += gaussian(phase, pCenter, 0.032, profile.p);
   mV += gaussian(phase, qCenter, 0.009 * qrsScale, profile.q);
   mV += gaussian(phase, rCenter, 0.011 * qrsScale, profile.r);
   mV += gaussian(phase, sCenter, 0.011 * qrsScale, profile.s);
-  mV += gaussian(phase, tCenter, 0.056, profile.t);
+  mV += gaussian(phase, tCenter, tSigma, profile.t * tMultiplier);
 
-  // Subtle ST-segment modifier (e.g., Digoxin "scoop" or baseline lead ST)
+  // CIED ventricular pacing spike immediately preceding QRS
+  const isPaced =
+    ctx.cied.deviceType !== 'None' &&
+    ctx.cied.deviceType !== 'Implantable Loop Recorder (ILR)';
+  if (isPaced) {
+    mV += gaussian(phase, 0.348, 0.0022, 0.68);
+  }
+
+  // ST-segment modifiers (Digoxin scoop, Pericarditis diffuse elevation, ACS flag)
   let stOffset = profile.st;
-  if (ctx.medications.includes('Digoxin') && (lead === 'II' || lead === 'V5' || lead === 'V6')) {
+  if (
+    ctx.medications.includes('Digoxin') &&
+    (lead === 'II' || lead === 'V5' || lead === 'V6')
+  ) {
     stOffset -= 0.09;
+  }
+  if (ctx.inflammatoryVascular.includes('Pericarditis') && lead !== 'aVR' && lead !== 'V1') {
+    stOffset += 0.11;
   }
   if (stOffset !== 0) {
     mV += gaussian(phase, 0.52, 0.055, stOffset);
   }
 
-  // Gentle respiratory baseline wander (~0.025 mV) + realistic micro-noise
-  const wander = 0.022 * Math.sin(2 * Math.PI * 0.25 * tSeconds + lead.charCodeAt(0));
+  const wander = 0.020 * Math.sin(2 * Math.PI * 0.25 * tSeconds + lead.charCodeAt(0));
   const microNoise =
-    0.006 * Math.sin(tSeconds * 173.1 + lead.charCodeAt(0) * 3.1) +
-    0.004 * Math.cos(tSeconds * 289.7);
+    0.005 * Math.sin(tSeconds * 173.1 + lead.charCodeAt(0) * 3.1) +
+    0.003 * Math.cos(tSeconds * 289.7);
 
   return mV + wander + microNoise;
 }
