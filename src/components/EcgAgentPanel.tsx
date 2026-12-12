@@ -5,7 +5,9 @@ import {
   BrainCircuit,
   Check,
   Copy,
+  KeyRound,
   RefreshCw,
+  Settings2,
   ShieldAlert,
   X,
 } from 'lucide-react';
@@ -15,8 +17,11 @@ import {
   PatientContext,
 } from '../types/ecg';
 import {
+  AiProviderConfig,
   buildEcgAgentPayload,
+  loadAiProviderConfig,
   runEcgInterpretationAgent,
+  saveAiProviderConfig,
 } from '../lib/ecgAgent';
 
 interface EcgAgentPanelProps {
@@ -37,6 +42,10 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
   const [report, setReport] = useState<EcgAgentReport | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aiConfig, setAiConfig] = useState<AiProviderConfig>(() =>
+    loadAiProviderConfig()
+  );
 
   const runAnalysis = async () => {
     setIsLoading(true);
@@ -57,6 +66,46 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
     void runAnalysis();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, patientContext, telemetry, sourceLabel]);
+
+  const handleSaveAiConfig = (e: React.FormEvent) => {
+    e.preventDefault();
+    saveAiProviderConfig(aiConfig);
+    setSettingsOpen(false);
+    void runAnalysis();
+  };
+
+  const applyPreset = (preset: 'openai' | 'openrouter' | 'gemini' | 'ollama') => {
+    if (preset === 'openai') {
+      setAiConfig({
+        ...aiConfig,
+        mode: 'direct-llm',
+        baseUrl: 'https://api.openai.com/v1',
+        model: 'gpt-4o-mini',
+      });
+    } else if (preset === 'openrouter') {
+      setAiConfig({
+        ...aiConfig,
+        mode: 'direct-llm',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        model: 'google/gemini-2.5-pro',
+      });
+    } else if (preset === 'gemini') {
+      setAiConfig({
+        ...aiConfig,
+        mode: 'direct-llm',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+        model: 'gemini-2.5-flash',
+      });
+    } else {
+      setAiConfig({
+        ...aiConfig,
+        mode: 'direct-llm',
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        apiKey: 'ollama',
+        model: 'llama3.1',
+      });
+    }
+  };
 
   const handleCopyPayload = async () => {
     const payload = buildEcgAgentPayload(patientContext, telemetry, sourceLabel);
@@ -81,29 +130,41 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
         <motion.aside
           key="ecg-agent-panel"
           initial={{ width: 0, opacity: 0 }}
-          animate={{ width: 392, opacity: 1 }}
+          animate={{ width: 396, opacity: 1 }}
           exit={{ width: 0, opacity: 0 }}
           transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
           className="shrink-0 overflow-hidden h-full"
         >
-          <div className="w-[392px] h-full bg-obsidian-card border border-obsidian-border rounded-xl flex flex-col overflow-hidden">
+          <div className="w-[396px] h-full bg-obsidian-card border border-obsidian-border rounded-xl flex flex-col overflow-hidden">
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-obsidian-border">
               <div className="flex items-center gap-2">
                 <BrainCircuit className="w-4 h-4 text-emerald-400" />
                 <div>
                   <h2 className="text-xs font-semibold tracking-wider uppercase text-alabaster leading-none">
-                    ECG Reading AI Agent
+                    LogosPulse AI ECG Agent
                   </h2>
                   <p className="text-[10px] font-mono-tabular text-slate-400 mt-0.5">
                     {report?.source === 'backend-ai'
-                      ? 'Connected · Clinical AI Engine'
-                      : 'Local Clinical Decision-Support Preview'}
+                      ? `Live AI · ${aiConfig.model}`
+                      : 'Local Clinical Preview (Link API via ⚙)'}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen((prev) => !prev)}
+                  title="Configure AI API Connection"
+                  className={`p-1.5 rounded-md transition-colors ${
+                    settingsOpen || aiConfig.apiKey
+                      ? 'text-emerald-400 bg-emerald-500/10'
+                      : 'text-slate-400 hover:text-alabaster hover:bg-obsidian-elevated'
+                  }`}
+                >
+                  <Settings2 className="w-3.5 h-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={handleCopyPayload}
@@ -136,7 +197,86 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
               </div>
             </div>
 
-            {/* Body */}
+            {/* Collapsible AI API Connection Settings */}
+            {settingsOpen && (
+              <form
+                onSubmit={handleSaveAiConfig}
+                className="p-3.5 border-b border-obsidian-border bg-obsidian-bg/95 space-y-2.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                    <KeyRound className="w-3.5 h-3.5" />
+                    Link AI API Endpoint
+                  </span>
+                  <div className="flex gap-1">
+                    {(['openai', 'gemini', 'openrouter', 'ollama'] as const).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => applyPreset(p)}
+                        className="px-1.5 py-0.5 rounded bg-obsidian-card border border-obsidian-border text-[9px] font-mono-tabular uppercase text-slate-300 hover:border-emerald-500/40"
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] text-slate-400 mb-0.5">
+                    API Base URL (OpenAI-Compatible)
+                  </label>
+                  <input
+                    type="text"
+                    value={aiConfig.baseUrl}
+                    onChange={(e) => setAiConfig({ ...aiConfig, baseUrl: e.target.value })}
+                    placeholder="https://api.openai.com/v1"
+                    className="w-full bg-obsidian-card border border-obsidian-border rounded-md px-2.5 py-1 text-[11px] font-mono-tabular text-alabaster focus:outline-none focus:border-emerald-500/60"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-0.5">API Key</label>
+                    <input
+                      type="password"
+                      value={aiConfig.apiKey}
+                      onChange={(e) => setAiConfig({ ...aiConfig, apiKey: e.target.value })}
+                      placeholder="sk-... or AIza..."
+                      className="w-full bg-obsidian-card border border-obsidian-border rounded-md px-2.5 py-1 text-[11px] font-mono-tabular text-alabaster focus:outline-none focus:border-emerald-500/60"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-0.5">Model</label>
+                    <input
+                      type="text"
+                      value={aiConfig.model}
+                      onChange={(e) => setAiConfig({ ...aiConfig, model: e.target.value })}
+                      placeholder="gpt-4o-mini"
+                      className="w-full bg-obsidian-card border border-obsidian-border rounded-md px-2.5 py-1 text-[11px] font-mono-tabular text-alabaster focus:outline-none focus:border-emerald-500/60"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(false)}
+                    className="px-2.5 py-1 rounded-md text-[11px] text-slate-400 hover:text-alabaster"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-3 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-[#090A0F] text-[11px] font-semibold transition-colors"
+                  >
+                    Save &amp; Run AI
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Report Body */}
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               {!report ? (
                 <div className="text-xs text-slate-400 py-8 text-center">
@@ -271,7 +411,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
               <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
               <p className="text-[10px] text-slate-400 leading-snug">
                 {report?.disclaimer ??
-                  'Clinical decision-support aid only — does not replace licensed clinician judgment.'}
+                  'Clinical decision-support aid by LogosPulse — does not replace licensed clinician judgment.'}
               </p>
             </div>
           </div>
