@@ -1,6 +1,6 @@
 {
   "name": "pulselens-frontend",
-  "description": "Logus Pulse — Clinical 12-Lead ECG Analysis by Logus",
+  "description": "LogosPulse — Clinical 12-Lead ECG Analysis by Logos",
   "private": true,
   "version": "0.1.0",
   "type": "module",
