@@ -1,7 +1,7 @@
 {
   "name": "LogosPulse by Logos",
   "short_name": "LogosPulse",
-  "description": "Clinical 12-Lead ECG Analysis and AI Decision Support",
+  "description": "Clinical 12-Lead ECG Analysis and AI Decision Support by Logos",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#090A0F",
