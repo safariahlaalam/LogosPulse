@@ -1,0 +1,17 @@
+{
+  "name": "Logus Pulse by Logus",
+  "short_name": "Logus Pulse",
+  "description": "Clinical 12-Lead ECG Analysis and AI Decision Support",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090A0F",
+  "theme_color": "#090A0F",
+  "icons": [
+    {
+      "src": "/logus-pulse-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
