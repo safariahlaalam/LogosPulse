@@ -1,3 +1,4 @@
+@'
 import React, { useEffect } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 
@@ -29,7 +30,6 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
       }}
       className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#030407] overflow-hidden select-none"
     >
-      {/* Dramatic Atmospheric Telemetry Grid */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: [0, 0.22, 0.14] }}
@@ -42,7 +42,6 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         }}
       />
 
-      {/* Volumetric White + Emerald Radial Halo Behind the Attached Logo Mark */}
       <motion.div
         initial={{ opacity: 0, scale: 0.55 }}
         animate={{
@@ -61,7 +60,6 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         }}
       />
 
-      {/* Expanding Shockwave Ring at 2.6s */}
       {!prefersReducedMotion && (
         <motion.div
           initial={{ opacity: 0, scale: 0.7 }}
@@ -71,7 +69,6 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         />
       )}
 
-      {/* Centerpiece: Exact Glowing Circle + Classical Serif Lambda (Λ) from Attached Photo */}
       <div className="relative flex flex-col items-center">
         <motion.div
           initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.84 }}
@@ -94,7 +91,6 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
             className="overflow-visible"
           >
             <defs>
-              {/* Intense Luminous White Outer Halo matching the attached photo */}
               <filter id="lp-dramatic-white-halo" x="-50%" y="-50%" width="200%" height="200%">
                 <feGaussianBlur stdDeviation="3.4" result="blurWide" />
                 <feGaussianBlur stdDeviation="1.1" result="blurTight" />
@@ -114,41 +110,42 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
               </filter>
             </defs>
 
-            {/* Phase 1 (0.0s - 1.6s): Luminous White Circular Ring */}
             <motion.circle
               cx="60"
               cy="60"
               r="44"
               stroke="#FFFFFF"
               strokeWidth="3.2"
+              pathLength={1}
+              strokeDasharray={1}
               filter="url(#lp-dramatic-white-halo)"
               initial={{
-                pathLength: prefersReducedMotion ? 1 : 0,
+                strokeDashoffset: prefersReducedMotion ? 0 : 1,
                 opacity: prefersReducedMotion ? 1 : 0,
               }}
-              animate={{ pathLength: 1, opacity: 1 }}
+              animate={{ strokeDashoffset: 0, opacity: 1 }}
               transition={{
-                pathLength: { duration: prefersReducedMotion ? 0 : 1.35, ease: EASE_DRAMATIC },
+                strokeDashoffset: { duration: prefersReducedMotion ? 0 : 1.35, ease: EASE_DRAMATIC },
                 opacity: { duration: 0.45 },
               }}
             />
 
-            {/* Phase 1 (0.45s - 1.85s): Classical Serif Capital Lambda (Λ) */}
             <g filter="url(#lp-dramatic-white-halo)">
-              {/* Left & Right Diagonal Legs */}
               <motion.path
                 d="M60 32.5 L42.5 81.5"
                 stroke="#FFFFFF"
                 strokeWidth="5.2"
                 strokeLinecap="square"
+                pathLength={1}
+                strokeDasharray={1}
                 initial={{
-                  pathLength: prefersReducedMotion ? 1 : 0,
+                  strokeDashoffset: prefersReducedMotion ? 0 : 1,
                   opacity: prefersReducedMotion ? 1 : 0,
                 }}
-                animate={{ pathLength: 1, opacity: 1 }}
+                animate={{ strokeDashoffset: 0, opacity: 1 }}
                 transition={{
                   delay: prefersReducedMotion ? 0 : 0.45,
-                  pathLength: { duration: prefersReducedMotion ? 0 : 0.95, ease: EASE_DRAMATIC },
+                  strokeDashoffset: { duration: prefersReducedMotion ? 0 : 0.95, ease: EASE_DRAMATIC },
                   opacity: { delay: prefersReducedMotion ? 0 : 0.45, duration: 0.3 },
                 }}
               />
@@ -157,18 +154,19 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
                 stroke="#FFFFFF"
                 strokeWidth="5.2"
                 strokeLinecap="square"
+                pathLength={1}
+                strokeDasharray={1}
                 initial={{
-                  pathLength: prefersReducedMotion ? 1 : 0,
+                  strokeDashoffset: prefersReducedMotion ? 0 : 1,
                   opacity: prefersReducedMotion ? 1 : 0,
                 }}
-                animate={{ pathLength: 1, opacity: 1 }}
+                animate={{ strokeDashoffset: 0, opacity: 1 }}
                 transition={{
                   delay: prefersReducedMotion ? 0 : 0.55,
-                  pathLength: { duration: prefersReducedMotion ? 0 : 0.95, ease: EASE_DRAMATIC },
+                  strokeDashoffset: { duration: prefersReducedMotion ? 0 : 0.95, ease: EASE_DRAMATIC },
                   opacity: { delay: prefersReducedMotion ? 0 : 0.55, duration: 0.3 },
                 }}
               />
-              {/* Bottom Horizontal Foot Serifs */}
               <motion.path
                 d="M36.5 82.0 H49.0 M71.0 82.0 H83.5"
                 stroke="#FFFFFF"
@@ -184,30 +182,30 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
               />
             </g>
 
-            {/* Phase 2 (2.1s - 3.6s): Sinus Rhythm ECG Pulse Trace Igniting Across the Ring */}
             <motion.path
               d="M8 65 H24 C27 65 28.5 59.5 31.5 59.5 C34.5 59.5 36 65 39 65 H43.5 L47 72 L60 36 L67.5 76.5 L72.5 65 H80 C83.5 65 86 58 90.5 58 C95 58 97 65 100.5 65 H112"
               stroke="#10B981"
               strokeWidth="2.8"
               strokeLinecap="round"
               strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray={1}
               filter="url(#lp-dramatic-emerald-glow)"
               initial={{
-                pathLength: prefersReducedMotion ? 1 : 0,
+                strokeDashoffset: prefersReducedMotion ? 0 : 1,
                 opacity: prefersReducedMotion ? 0.9 : 0,
               }}
               animate={{
-                pathLength: 1,
+                strokeDashoffset: 0,
                 opacity: prefersReducedMotion ? 0.9 : [0, 1, 1, 0.85],
               }}
               transition={{
                 delay: prefersReducedMotion ? 0 : 2.1,
-                pathLength: { duration: prefersReducedMotion ? 0 : 1.35, ease: EASE_DRAMATIC },
+                strokeDashoffset: { duration: prefersReducedMotion ? 0 : 1.35, ease: EASE_DRAMATIC },
                 opacity: { delay: prefersReducedMotion ? 0 : 2.1, duration: 1.8 },
               }}
             />
 
-            {/* Cardiac Apex Pulse Flash */}
             <motion.circle
               cx="60"
               cy="36"
@@ -228,7 +226,6 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
           </svg>
         </motion.div>
 
-        {/* Phase 2/3 Wordmark Reveal */}
         <motion.div
           initial={{ opacity: 0, y: 12, letterSpacing: '0.18em' }}
           animate={{ opacity: 1, y: 0, letterSpacing: '0.04em' }}
@@ -248,7 +245,6 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         </motion.div>
       </div>
 
-      {/* Subtle 5-second progress bar & optional clinician skip */}
       <div className="absolute bottom-6 inset-x-0 px-8 flex items-center justify-between">
         <div className="w-32 h-0.5 bg-white/10 rounded-full overflow-hidden">
           <motion.div
@@ -274,3 +270,4 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
     </motion.div>
   );
 };
+'@ | Set-Content -Encoding utf8 src\components\SplashScreen.tsx
