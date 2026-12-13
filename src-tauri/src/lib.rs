@@ -1,14 +1,12 @@
 use tauri::RunEvent;
 
-/// Pure Cloud-Native Tauri Webview Client.
+/// Pure Cloud-Native Tauri Desktop Client.
 /// Zero local binaries, zero local sidecars, zero local models.
-/// All analysis runs strictly over Cloud APIs.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_shell::init())
         .setup(|_app| {
             println!("[LogosPulse] Cloud-Only Desktop Workstation initialized.");
             Ok(())
