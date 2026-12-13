@@ -1,12 +1,3 @@
-export const DEFAULT_AI_PROVIDER_CONFIG: AiProviderConfig = {
-  mode: 'auto',
-  baseUrl:
-    import.meta.env.VITE_AI_BASE_URL ??
-    'https://generativelanguage.googleapis.com/v1beta/openai',
-  apiKey: import.meta.env.VITE_AI_API_KEY ?? '',
-  model: import.meta.env.VITE_AI_MODEL ?? 'gemini-3.8-flash',
-};
-
 import {
   CategorizedDifferentials,
   ClinicalOntologyItem,
@@ -18,27 +9,28 @@ import {
   OntologyDomain,
   PatientContext,
   RagEvidenceSource,
+  SignalPredictionItem,
   TreatmentRecommendations,
 } from '../types/ecg';
 import { getComputeEndpoint } from './runtime';
 import { retrieveClinicalRagEvidence } from './clinicalRag';
 
-export const AI_CONFIG_STORAGE_KEY = 'logospulse.aiProviderConfig.v2';
+export const AI_CONFIG_STORAGE_KEY = 'logospulse.cloudAiConfig.v3';
 
-export type AiConnectionMode = 'auto' | 'direct-llm' | 'offline-rag';
+const CLOUD_REQUEST_TIMEOUT_MS = 55000; // Accommodates Render Free Tier cold starts
 
 export interface AiProviderConfig {
-  mode: AiConnectionMode;
   baseUrl: string;
   apiKey: string;
   model: string;
 }
 
 export const DEFAULT_AI_PROVIDER_CONFIG: AiProviderConfig = {
-  mode: 'auto',
-  baseUrl: import.meta.env.VITE_AI_BASE_URL ?? 'https://api.openai.com/v1',
+  baseUrl:
+    import.meta.env.VITE_AI_BASE_URL ??
+    'https://generativelanguage.googleapis.com/v1beta/openai',
   apiKey: import.meta.env.VITE_AI_API_KEY ?? '',
-  model: import.meta.env.VITE_AI_MODEL ?? 'gpt-4o-mini',
+  model: import.meta.env.VITE_AI_MODEL ?? 'gemini-3.8-flash',
 };
 
 export function loadAiProviderConfig(): AiProviderConfig {
@@ -64,24 +56,24 @@ export function saveAiProviderConfig(config: AiProviderConfig): void {
   }
 }
 
-export const SYSTEM_ECG_CLINICAL_PROMPT = `You are the LogosPulse Clinical 12-Lead ECG Interpretation & Cardiology Decision-Support Agent (from Logos).
+export const SYSTEM_ECG_CLINICAL_PROMPT = `You are the LogosPulse Cloud Clinical 12-Lead ECG Interpretation & Cardiology Decision-Support Agent (from Logos).
 You receive:
-1) Quantitative 12-lead ECG telemetry,
+1) Quantitative 12-lead ECG telemetry and signal-classifier predictions,
 2) Complete structured patient context (demographics, acute presentations, cardiovascular/arrhythmia/channelopathy history, active medications with dosages, CIEDs, cardiac surgery, electrolytes, systemic comorbidities, and family history), and
-3) Retrieved RAG evidence from tens of thousands of reference ECG cases and authoritative cardiology textbooks/guidelines.
+3) Retrieved Cloud RAG evidence from NCBI PubMed and ACC/AHA/ESC cardiology guidelines.
 
 Follow this exact clinical reasoning protocol:
 1. Perform a systematic 9-step ECG interpretation: Rate, Rhythm, Axis, P-Wave, PR Interval, QRS Complex, ST-Segment, T-Wave, and QT/QTc (Bazett).
 2. Cross-reference EVERY active patient parameter against the ECG intervals and waveform morphology.
-3. Whenever any diagnostic uncertainty exists, organize the Differential Diagnosis into 3 explicit categories:
+3. Organize the Differential Diagnosis into 3 explicit categories:
    - "mostLikely": Primary high-probability diagnoses matching the ECG + clinical picture.
-   - "mustNotMiss": High-acuity / life-threatening conditions (e.g., STEMI equivalents, Wellens, de Winter, PE, hyperkalemia, Brugada, Torsades risk, aortic dissection) that must be ruled out.
+   - "mustNotMiss": High-acuity / life-threatening conditions that must be ruled out.
    - "lessLikely": Secondary / alternative diagnoses, benign variants, drug effects, or technical mimics.
-4. Provide Treatment & Management Recommendations aligned with the latest FDA-approved therapies and ACC/AHA/ESC global clinical practice guidelines:
-   - "pharmacotherapy": Specific drugs, exact FDA/guideline dosages, routes, frequencies, guideline sources, and renal/QTc cautions.
-   - "interventionalOrSurgical": Clear indications for primary PCI, cardioversion/defibrillation, temporary/permanent pacing, ICD/CRT-D, catheter ablation, pericardiocentesis, CABG, or valve surgery when indicated.
-   - "lifestyleAndMonitoring": Electrolyte repletion targets, QT-drug avoidance, physical activity/exercise counseling, dietary/stimulant advice, serial ECG/troponin/Holter monitoring, and family screening.
-5. Return ONLY valid JSON matching the exact schema keys:
+4. Provide Treatment & Management Recommendations aligned with FDA-approved therapies and ACC/AHA/ESC guidelines:
+   - "pharmacotherapy": Specific drugs, dosages, routes, frequencies, guideline sources, and cautions.
+   - "interventionalOrSurgical": Indications for PCI, cardioversion, pacing, ICD/CRT-D, ablation, or surgery.
+   - "lifestyleAndMonitoring": Electrolyte targets, QT-drug avoidance, activity counseling, and follow-up monitoring.
+5. Return ONLY valid JSON matching:
 {
   "overallSeverity": "normal" | "borderline" | "critical",
   "diagnosticConfidence": "High" | "Moderate — Multi-Differential" | "Uncertain — Broad DDx",
@@ -103,7 +95,7 @@ Follow this exact clinical reasoning protocol:
 }`;
 
 export interface StructuredEcgAgentPayload {
-  agent: 'LogosPulse-RAG-ECG-Agent-v2';
+  agent: 'LogosPulse-Cloud-ECG-Agent-v3';
   sourceLabel: string;
   systemPrompt: string;
   telemetry: ClinicalTelemetry;
@@ -118,7 +110,7 @@ export function buildEcgAgentPayload(
   ragEvidence: RagEvidenceSource[] = []
 ): StructuredEcgAgentPayload {
   return {
-    agent: 'LogosPulse-RAG-ECG-Agent-v2',
+    agent: 'LogosPulse-Cloud-ECG-Agent-v3',
     sourceLabel,
     systemPrompt: SYSTEM_ECG_CLINICAL_PROMPT,
     telemetry,
@@ -128,17 +120,80 @@ export function buildEcgAgentPayload(
 }
 
 /**
- * AI-enhanced autotyping helper: expands partial clinician text into standardized
- * ECG-relevant clinical factors when an AI API key is configured.
+ * 100% Cloud AI-enhanced clinical autotyping:
+ * 1) Uses the Render Cloud Backend (/api/clinical/suggest) so keys stay server-side,
+ * 2) Falls back to direct free-tier Cloud LLM API if a client key is configured.
  */
 export async function fetchAiClinicalSuggestions(
   partialQuery: string,
   domain: OntologyDomain
 ): Promise<ClinicalOntologyItem[]> {
   const config = loadAiProviderConfig();
-  if (config.mode === 'offline-rag' || !config.apiKey.trim()) {
-    return [];
+  const computeBase = getComputeEndpoint();
+
+  const mapSuggestions = (
+    raw: Array<{
+      label?: string;
+      category?: string;
+      ecgEffect?: string;
+      defaultDoseHint?: string;
+    }>
+  ): ClinicalOntologyItem[] =>
+    raw
+      .filter((s) => typeof s.label === 'string' && s.label.trim().length > 0)
+      .map((s, idx) => ({
+        id: `cloud-sug-${idx}-${Date.now()}`,
+        label: s.label!.trim(),
+        domain,
+        category: s.category?.trim() || 'Cloud AI Match',
+        ecgEffect: s.ecgEffect?.trim() || 'Evaluated by Cloud ECG Agent',
+        aliases: [],
+        defaultDoseHint: s.defaultDoseHint?.trim() || undefined,
+      }));
+
+  // Route 1: Render Cloud API Gateway
+  if (computeBase) {
+    try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 8000);
+      const res = await fetch(`${computeBase}/api/clinical/suggest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          partialQuery,
+          domain,
+          llmConfig: config.apiKey.trim()
+            ? {
+                baseUrl: config.baseUrl.trim(),
+                apiKey: config.apiKey.trim(),
+                model: config.model.trim(),
+              }
+            : undefined,
+        }),
+        signal: controller.signal,
+      });
+      window.clearTimeout(timer);
+
+      if (res.ok) {
+        const data = (await res.json()) as {
+          suggestions?: Array<{
+            label?: string;
+            category?: string;
+            ecgEffect?: string;
+            defaultDoseHint?: string;
+          }>;
+        };
+        if (Array.isArray(data.suggestions) && data.suggestions.length > 0) {
+          return mapSuggestions(data.suggestions);
+        }
+      }
+    } catch {
+      // Fall through to direct cloud LLM if client API key is present
+    }
   }
+
+  // Route 2: Direct Free-Tier Cloud LLM API (Gemini / Groq / OpenRouter)
+  if (!config.apiKey.trim()) return [];
 
   try {
     const endpoint = `${config.baseUrl.replace(/\/$/, '')}/chat/completions`;
@@ -149,7 +204,7 @@ export async function fetchAiClinicalSuggestions(
         Authorization: `Bearer ${config.apiKey.trim()}`,
       },
       body: JSON.stringify({
-        model: config.model.trim() || 'gpt-4o-mini',
+        model: config.model.trim() || DEFAULT_AI_PROVIDER_CONFIG.model,
         temperature: 0.1,
         response_format: { type: 'json_object' },
         messages: [
@@ -181,29 +236,19 @@ export async function fetchAiClinicalSuggestions(
       }>;
     };
 
-    if (!Array.isArray(parsed.suggestions)) return [];
-    return parsed.suggestions
-      .filter((s) => typeof s.label === 'string' && s.label.trim().length > 0)
-      .map((s, idx) => ({
-        id: `ai-sug-${idx}-${Date.now()}`,
-        label: s.label!.trim(),
-        domain,
-        category: s.category?.trim() || 'AI Clinical Match',
-        ecgEffect: s.ecgEffect?.trim() || 'Evaluated by ECG AI agent',
-        aliases: [],
-        defaultDoseHint: s.defaultDoseHint?.trim() || undefined,
-      }));
+    return Array.isArray(parsed.suggestions) ? mapSuggestions(parsed.suggestions) : [];
   } catch {
     return [];
   }
 }
 
 const CLINICAL_DISCLAIMER =
-  'Clinical decision-support aid by LogosPulse (from Logos). Grounded in retrieved ECG cases & ACC/AHA/ESC/FDA protocols; must be verified by a licensed clinician.';
+  'Cloud clinical decision-support aid by LogosPulse (from Logos). Grounded in PubMed & ACC/AHA/ESC/FDA protocols; must be verified by a licensed clinician.';
 
 function normalizeParsedReport(
   raw: Record<string, unknown>,
   source: EcgAgentReport['source'],
+  defaultReasoningEngine: string,
   ragCasesIndexedLabel: string,
   ragEvidence: RagEvidenceSource[],
   fallbackSeverity: ClinicalSeverity
@@ -211,6 +256,7 @@ function normalizeParsedReport(
   const sys = (raw.systematic ?? {}) as Record<string, unknown>;
   const ddxRaw = (raw.categorizedDifferentials ?? {}) as Record<string, unknown>;
   const txRaw = (raw.treatmentRecommendations ?? {}) as Record<string, unknown>;
+  const sigRaw = (raw.signalAnalysis ?? {}) as Record<string, unknown>;
 
   const severity: ClinicalSeverity =
     raw.overallSeverity === 'critical' ||
@@ -261,10 +307,36 @@ function normalizeParsedReport(
       : ['ACC/AHA/ESC Clinical Practice Guidelines', 'FDA Approved Labeling'],
   };
 
+  const signalPredictions: SignalPredictionItem[] | undefined = Array.isArray(
+    sigRaw.predictions
+  )
+    ? sigRaw.predictions.map((p) => {
+        const obj = (p ?? {}) as Record<string, unknown>;
+        return {
+          label: String(obj.label ?? ''),
+          probability: Number(obj.probability ?? 0),
+        };
+      })
+    : undefined;
+
+  const resolvedEvidence =
+    Array.isArray(raw.ragEvidence) && raw.ragEvidence.length > 0
+      ? (raw.ragEvidence as RagEvidenceSource[])
+      : ragEvidence;
+
+  const resolvedCorpusLabel =
+    typeof raw.ragCasesIndexedLabel === 'string' && raw.ragCasesIndexedLabel.trim()
+      ? raw.ragCasesIndexedLabel
+      : ragCasesIndexedLabel;
+
   return {
     generatedAtIso: new Date().toISOString(),
     source,
-    ragCasesIndexedLabel,
+    reasoningEngine:
+      typeof raw.reasoningEngine === 'string' && raw.reasoningEngine.trim()
+        ? raw.reasoningEngine
+        : defaultReasoningEngine,
+    ragCasesIndexedLabel: resolvedCorpusLabel,
     overallSeverity: severity,
     diagnosticConfidence:
       raw.diagnosticConfidence === 'High' ||
@@ -287,49 +359,58 @@ function normalizeParsedReport(
       tWave: String(sys.tWave ?? 'Concordant upright T-waves'),
       qtcInterval: String(sys.qtcInterval ?? 'Corrected QT evaluated'),
     },
+    signalPredictions,
     contextCrossReferences: Array.isArray(raw.contextCrossReferences)
       ? (raw.contextCrossReferences as EcgAgentFinding[])
       : [],
     categorizedDifferentials,
     treatmentRecommendations,
     redFlags: Array.isArray(raw.redFlags) ? raw.redFlags.map(String) : [],
-    ragEvidence,
+    ragEvidence: resolvedEvidence,
     disclaimer: CLINICAL_DISCLAIMER,
   };
 }
 
+/**
+ * 100% Cloud Free-Tier ECG Interpretation Orchestrator:
+ * Step 1: Single round-trip to Render Cloud FastAPI (/api/ecg/interpret)
+ *         (Signal Classifier -> SciPy Measurements -> PubMed/Guideline RAG -> Cloud Free LLM).
+ * Step 2: Direct Free-Tier Cloud LLM API (Gemini / Groq / OpenRouter) + Direct PubMed Cloud RAG
+ *         if Render backend is unreachable and a client API key is configured.
+ * Step 3: Safe non-crashing cloud-unavailable summary prompting Cloud API verification.
+ */
 export async function runEcgInterpretationAgent(
   patientContext: PatientContext,
   telemetry: ClinicalTelemetry,
   sourceLabel: string
 ): Promise<EcgAgentReport> {
   const config = loadAiProviderConfig();
-  const forceOffline = config.mode === 'offline-rag';
-
-  // Step 1: Retrieve matching ECG cases & cardiology texts via Hybrid RAG (Online or Offline)
-  const ragResult = await retrieveClinicalRagEvidence(
-    patientContext,
-    telemetry,
-    forceOffline
-  );
-
-  const payload = buildEcgAgentPayload(
-    patientContext,
-    telemetry,
-    sourceLabel,
-    ragResult.sources
-  );
-
-  // Step 2: Try FastAPI Backend RAG + AI Endpoint (Desktop 127.0.0.1:8765 or Cloud)
   const computeBase = getComputeEndpoint();
-  if (!forceOffline && computeBase) {
+
+  // Step 1: Primary 100% Cloud Backend Pipeline (Render Free Tier)
+  if (computeBase) {
     try {
       const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 4500);
-      const res = await fetch(`${computeBase.replace(/\/$/, '')}/api/ecg/interpret`, {
+      const timeoutId = window.setTimeout(
+        () => controller.abort(),
+        CLOUD_REQUEST_TIMEOUT_MS
+      );
+
+      const res = await fetch(`${computeBase}/api/ecg/interpret`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          sourceLabel,
+          telemetry,
+          patientContext,
+          llmConfig: config.apiKey.trim()
+            ? {
+                baseUrl: config.baseUrl.trim(),
+                apiKey: config.apiKey.trim(),
+                model: config.model.trim(),
+              }
+            : undefined,
+        }),
         signal: controller.signal,
       });
       window.clearTimeout(timeoutId);
@@ -338,21 +419,25 @@ export async function runEcgInterpretationAgent(
         const json = (await res.json()) as Record<string, unknown>;
         return normalizeParsedReport(
           json,
-          'rag-online-ai',
-          ragResult.corpusSummary,
-          ragResult.sources,
+          'cloud-backend',
+          `Render Cloud AI (${config.model})`,
+          'Cloud PubMed + ACC/AHA/ESC Guidelines RAG',
+          [],
           telemetry.severity
         );
       }
-    } catch {
-      // Fall through to direct LLM API or offline RAG clinical synthesis
+    } catch (err) {
+      console.warn('[LogosPulse Cloud] Render backend unreachable, trying direct Cloud AI:', err);
     }
   }
 
-  // Step 3: Try Direct OpenAI-Compatible AI API grounded with Retrieved RAG Evidence
-  if (!forceOffline && config.apiKey.trim().length > 0) {
+  // Step 2: Direct Cloud PubMed RAG + Direct Free-Tier Cloud LLM API
+  const ragResult = await retrieveClinicalRagEvidence(patientContext, telemetry);
+
+  if (config.apiKey.trim().length > 0) {
     try {
       const endpoint = `${config.baseUrl.replace(/\/$/, '')}/chat/completions`;
+      const modelId = config.model.trim() || DEFAULT_AI_PROVIDER_CONFIG.model;
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -360,7 +445,7 @@ export async function runEcgInterpretationAgent(
           Authorization: `Bearer ${config.apiKey.trim()}`,
         },
         body: JSON.stringify({
-          model: config.model.trim() || 'gpt-4o-mini',
+          model: modelId,
           temperature: 0.15,
           response_format: { type: 'json_object' },
           messages: [
@@ -387,7 +472,8 @@ export async function runEcgInterpretationAgent(
           const parsed = JSON.parse(content) as Record<string, unknown>;
           return normalizeParsedReport(
             parsed,
-            'rag-online-ai',
+            'cloud-direct-ai',
+            `Direct Cloud AI (${modelId})`,
             ragResult.corpusSummary,
             ragResult.sources,
             telemetry.severity
@@ -395,12 +481,12 @@ export async function runEcgInterpretationAgent(
         }
       }
     } catch (err) {
-      console.warn('[LogosPulse AI Agent] Direct API unavailable, using Offline RAG Engine:', err);
+      console.warn('[LogosPulse Cloud] Direct Cloud LLM request failed:', err);
     }
   }
 
-  // Step 4: 100% Functional Offline RAG + Guideline Clinical Synthesis Engine
-  return buildOfflineRagClinicalReport(
+  // Step 3: Safe fallback payload if cloud endpoints are unreachable or keys not yet configured
+  return buildCloudUnavailableFallback(
     patientContext,
     telemetry,
     ragResult.corpusSummary,
@@ -408,7 +494,7 @@ export async function runEcgInterpretationAgent(
   );
 }
 
-function buildOfflineRagClinicalReport(
+function buildCloudUnavailableFallback(
   ctx: PatientContext,
   tel: ClinicalTelemetry,
   ragSummary: string,
@@ -417,276 +503,79 @@ function buildOfflineRagClinicalReport(
   const crossRefs: EcgAgentFinding[] = [];
   const redFlags: string[] = [];
 
-  const allText = [
-    ctx.baselineEcgNotes,
-    ctx.cied.deviceType,
-    ...ctx.acutePresentations.map((x) => x.label),
-    ...ctx.cardiovascularDiseases.map((x) => x.label),
-    ...ctx.arrhythmiasAndConduction.map((x) => x.label),
-    ...ctx.activeMedications.map((x) => x.label),
-    ...ctx.surgicalHistory.map((x) => x.label),
-    ...ctx.electrolyteAndMetabolic.map((x) => x.label),
-    ...ctx.systemicAndPhysiologic.map((x) => x.label),
-    ...ctx.familyHistory.map((x) => x.label),
-  ]
-    .join(' ')
-    .toLowerCase();
-
-  const isPaced =
-    ctx.cied.deviceType !== 'None' &&
-    !ctx.cied.deviceType.toLowerCase().includes('loop recorder');
-
   if (ctx.activeMedications.length > 0) {
-    const medList = ctx.activeMedications
-      .map((m) => (m.qualifier ? `${m.label} (${m.qualifier})` : m.label))
-      .join(', ');
     crossRefs.push({
       category: 'Medication',
       severity: tel.qtcBazettMs >= 470 ? 'critical' : 'borderline',
-      title: `Active Pharmacotherapy (${ctx.activeMedications.length})`,
-      detail: `Cross-referenced ${medList} against PR (${tel.prIntervalMs} ms), QRS (${tel.qrsDurationMs} ms), and QTc (${tel.qtcBazettMs} ms).`,
+      title: `Active Medications (${ctx.activeMedications.length})`,
+      detail: `${ctx.activeMedications.map((m) => m.label).join(', ')} — connect Cloud API key or Render URL in ⚙ for full pharmacokinetic synthesis.`,
     });
   }
 
-  if (ctx.cied.deviceType !== 'None') {
-    crossRefs.push({
-      category: 'CIED',
-      severity: 'borderline',
-      title: `${ctx.cied.deviceType}${ctx.cied.pacingMode ? ` (${ctx.cied.pacingMode})` : ''}`,
-      detail: `Pacing dependence: ${ctx.cied.pacingDependent}. Evaluate pacing spikes, capture/sensing, and apply Smith-modified Sgarbossa criteria for ischemia.`,
-    });
-  }
-
-  if (ctx.electrolyteAndMetabolic.length > 0) {
-    crossRefs.push({
-      category: 'Electrolyte',
-      severity: allText.includes('hyperkalemia') ? 'critical' : 'borderline',
-      title: `Electrolyte Factors: ${ctx.electrolyteAndMetabolic.map((e) => e.label).join(', ')}`,
-      detail:
-        'Correlate T-wave morphology, U-waves, QRS width, and QTc with stat serum K+, Mg2+, and ionized Ca2+.',
-    });
-  }
-
-  if (
-    ctx.cardiovascularDiseases.length > 0 ||
-    ctx.arrhythmiasAndConduction.length > 0 ||
-    ctx.surgicalHistory.length > 0
-  ) {
-    const combined = [
-      ...ctx.cardiovascularDiseases.map((x) => x.label),
-      ...ctx.arrhythmiasAndConduction.map((x) => x.label),
-      ...ctx.surgicalHistory.map((x) => x.label),
-    ];
-    crossRefs.push({
-      category: 'History',
-      severity: 'normal',
-      title: 'Cardiovascular, Electrophysiologic & Surgical Context',
-      detail: `Interpreted alongside: ${combined.join(', ')}.`,
-    });
-  }
-
-  if (ctx.familyHistory.length > 0) {
-    crossRefs.push({
-      category: 'Baseline',
-      severity: 'borderline',
-      title: 'Inherited Arrhythmic & Familial Screen',
-      detail: `Active family risk (${ctx.familyHistory.map((f) => f.label).join(', ')}): inspect V1–V3 for Brugada pattern, QTc intervals, and epsilon/T-wave inversions.`,
-    });
-  }
-
-  const isCriticalQt = tel.qtcBazettMs >= 500;
-  const isAcsContext =
-    allText.includes('chest pain') || allText.includes('acs') || allText.includes('stemi');
-  const isHyperK = allText.includes('hyperkalemia');
-
-  if (isCriticalQt) {
+  if (tel.qtcBazettMs >= 500) {
     redFlags.push(
       `Critical QTc prolongation (${tel.qtcBazettMs} ms) — immediate Torsades de Pointes risk.`
     );
   }
-  if (isAcsContext) {
-    redFlags.push(
-      'Acute Chest Pain / ACS context — obtain serial 12-lead ECGs q15m and high-sensitivity troponin.'
-    );
-  }
-  if (isHyperK) {
-    redFlags.push(
-      'Hyperkalemia flagged — stabilize myocardium immediately if QRS widens or T-waves peak.'
-    );
-  }
 
-  // 3-Category Differential Diagnosis
-  const categorizedDifferentials: CategorizedDifferentials = {
-    mostLikely: [
-      {
-        condition: tel.rhythmLabel,
-        probabilityNote: 'Primary match to current intervals & patient context',
-        supportingFeatures: `HR ${tel.heartRateBpm} BPM, PR ${tel.prIntervalMs} ms, QRS ${tel.qrsDurationMs} ms, QTc ${tel.qtcBazettMs} ms.`,
-        distinguishingTest: 'Compare with prior baseline 12-lead ECG and targeted serum labs.',
-      },
-    ],
-    mustNotMiss: [
-      {
-        condition: isCriticalQt
-          ? 'Drug- or Electrolyte-Induced Torsades de Pointes (TdP)'
-          : isHyperK
-          ? 'Severe Hyperkalemia Progressing to Sine-Wave / Asystole'
-          : 'Acute Coronary Syndrome / Occlusion MI (STEMI, Wellens, de Winter)',
-        probabilityNote: 'High-acuity life-threatening differential',
-        supportingFeatures:
-          'Dynamic repolarization/conduction shifts can evolve rapidly over 15–30 minutes.',
-        distinguishingTest:
-          'Serial 12-lead ECGs every 15 min, STAT hs-Troponin I/T, CMP (K+, Mg2+, Ca2+), bedside echo.',
-      },
-      {
-        condition: 'Acute Pulmonary Embolism / Myopericarditis / Channelopathy Unmasking',
-        probabilityNote: 'Must exclude in unexplained dyspnea, pleuritic pain, or syncope',
-        supportingFeatures:
-          'Evaluate S1Q3T3, RV strain (V1–V4 TWI), diffuse concave STE/PR depression, or V1–V2 coved STE.',
-        distinguishingTest:
-          'D-dimer / CTPA when Wells/PERC positive; high-intercostal-space V1–V2 ECG for Brugada.',
-      },
-    ],
-    lessLikely: [
-      {
-        condition:
-          'Benign Early Repolarization / Physiological Vagal Variant / Lead Placement Artifact',
-        probabilityNote: 'Secondary / exclusion diagnosis after ruling out acute pathology',
-        supportingFeatures:
-          'Notched J-point elevation in young/athletic patients or limb-lead reversal patterns.',
-        distinguishingTest:
-          'Verify V1–V6 and limb electrode positions; confirm absence of reciprocal ST depression.',
-      },
-    ],
-  };
-
-  // Latest FDA-Approved & ACC/AHA/ESC Guideline Treatment Recommendations
-  const pharmacotherapy: MedicationProtocolItem[] = [];
-  const interventionalOrSurgical: string[] = [];
-  const lifestyleAndMonitoring: string[] = [
-    'Maintain serum potassium 4.0–4.5 mEq/L and serum magnesium >2.0 mg/dL to stabilize cardiac repolarization.',
-    'Cross-check all current and newly prescribed medications against CredibleMeds QT-drug lists and renal dosing tables.',
-    'Avoid heavy stimulants, excess alcohol, dehydration, and extreme unmonitored exertion until diagnostic workup is complete.',
+  const pharmacotherapy: MedicationProtocolItem[] = [
+    {
+      drugOrAgent: 'Configure Free-Tier Cloud AI Key (Gemini / Groq / OpenRouter)',
+      regimenAndDosage:
+        'Open ⚙ Cloud Settings above to enter your Render Cloud API URL or a free Gemini/Groq API key for full clinical reasoning.',
+      guidelineSource: 'LogosPulse Cloud Free-Tier Setup',
+      cautions: 'Telemetry intervals shown above remain live while cloud reasoning connects.',
+    },
   ];
-
-  if (isCriticalQt) {
-    pharmacotherapy.push({
-      drugOrAgent: 'Magnesium Sulfate (IV) + Offending QT-Drug Cessation',
-      regimenAndDosage:
-        '2 g IV bolus over 10–15 min (may repeat 2 g IV if ectopy persists), followed by 0.5–1 g/hr infusion as needed.',
-      guidelineSource: 'AHA/ACC/HRS Ventricular Arrhythmia Guideline (Class I)',
-      cautions:
-        'Monitor deep tendon reflexes and serum Mg2+ in severe renal impairment (CKD/ESRD).',
-    });
-    interventionalOrSurgical.push(
-      'Temporary transvenous overdrive pacing (target 90–110 bpm) or IV Isoproterenol (2–10 mcg/min) if recurrent pause-dependent Torsades occurs without congenital LQTS.'
-    );
-  }
-
-  if (isHyperK) {
-    pharmacotherapy.push(
-      {
-        drugOrAgent: 'Calcium Gluconate 10% (Membrane Stabilization)',
-        regimenAndDosage:
-          '1,000–3,000 mg (10–30 mL of 10% solution) IV over 2–5 min under continuous ECG monitoring.',
-        guidelineSource: 'AHA ACLS & KDIGO Electrolyte Protocol',
-        cautions: 'Does not lower serum K+; repeat dose after 5 min if QRS widening persists.',
-      },
-      {
-        drugOrAgent: 'Regular Insulin + Dextrose + Sodium Zirconium Cyclosilicate (Lokelma)',
-        regimenAndDosage:
-          'Regular Insulin 5–10 units IV with Dextrose 50% 25–50 g IV; Lokelma 10 g PO TID up to 48h (FDA-approved K+ binder).',
-        guidelineSource: 'FDA Approved Labeling / KDIGO',
-        cautions:
-          'Monitor capillary blood glucose hourly for 4–6h to prevent delayed hypoglycemia.',
-      }
-    );
-    interventionalOrSurgical.push(
-      'Emergent hemodialysis if refractory hyperkalemia, oliguria/anuria, or persistent ECG conduction abnormalities.'
-    );
-  }
-
-  if (isAcsContext) {
-    pharmacotherapy.push(
-      {
-        drugOrAgent: 'Aspirin + P2Y12 Inhibitor (Dual Antiplatelet Therapy)',
-        regimenAndDosage:
-          'Aspirin 162–325 mg PO chewed immediately (then 81 mg daily) + Ticagrelor 180 mg PO load (then 90 mg BID) or Prasugrel 60 mg PO load (then 10 mg daily).',
-        guidelineSource: '2025 ACC/AHA/ACEP/SCAI Acute Coronary Syndromes Guideline (Class I)',
-        cautions: 'Avoid Prasugrel in prior stroke/TIA; assess bleeding risk before loading.',
-      },
-      {
-        drugOrAgent: 'High-Intensity Statin + Anticoagulation',
-        regimenAndDosage:
-          'Atorvastatin 80 mg PO daily + Unfractionated Heparin (60 units/kg IV bolus, max 4,000 U; 12 units/kg/hr infusion) or Enoxaparin 1 mg/kg SC q12h.',
-        guidelineSource: 'ACC/AHA ACS Guideline & FDA Labeling',
-        cautions: 'Adjust Enoxaparin to 1 mg/kg q24h if CrCl <30 mL/min.',
-      }
-    );
-    interventionalOrSurgical.push(
-      'Emergent Coronary Angiography & Primary PCI (goal First-Medical-Contact-to-Device ≤90 min) for STEMI or refractory ischemic instability; evaluate CABG if left main / complex 3-vessel CAD.'
-    );
-  }
-
-  if (pharmacotherapy.length === 0) {
-    pharmacotherapy.push({
-      drugOrAgent: 'Guideline-Directed Observation & Targeted Therapy',
-      regimenAndDosage:
-        'No emergent empiric antiarrhythmic indicated for stable baseline intervals; optimize background GDMT per underlying etiology.',
-      guidelineSource: 'ACC/AHA/ESC Clinical Practice Standards',
-      cautions:
-        'Link an AI API key in ⚙ above for patient-specific narrative synthesis over your full RAG corpus.',
-    });
-  }
-
-  if (interventionalOrSurgical.length === 0) {
-    interventionalOrSurgical.push(
-      'Electrophysiology / Device Consultation (Permanent Pacemaker, ICD, CRT-D, or Catheter Ablation) only if symptomatic high-grade AV block, sustained VT/VF, or guideline-eligible primary/secondary SCD criteria are confirmed.'
-    );
-  }
 
   return {
     generatedAtIso: new Date().toISOString(),
-    source: 'rag-offline-engine',
+    source: 'cloud-fallback',
+    reasoningEngine: 'Cloud Connection Required (Check ⚙ Settings)',
     ragCasesIndexedLabel: ragSummary,
     overallSeverity: tel.severity,
-    diagnosticConfidence:
-      redFlags.length > 0 ? 'Moderate — Multi-Differential' : 'High',
+    diagnosticConfidence: 'Moderate — Multi-Differential',
     primaryImpression: `${tel.rhythmLabel} (${tel.heartRateBpm} BPM · QTc ${tel.qtcBazettMs} ms)`,
     systematic: {
       rate: `${tel.heartRateBpm} BPM`,
       rhythm: tel.rhythmLabel,
-      axis: 'Normal frontal QRS axis (+30° to +60°)',
-      pWave: isPaced
-        ? 'Atrial sensing/pacing evaluated relative to CIED mode'
-        : 'Upright in leads I, II, aVF; inverted in aVR',
+      axis: 'Awaiting cloud signal-processing engine',
+      pWave: 'Awaiting cloud signal-processing engine',
       prInterval: `${tel.prIntervalMs} ms`,
       qrsComplex: `${tel.qrsDurationMs} ms`,
-      stSegment: allText.includes('digoxin')
-        ? 'Mild scooped ST depression in inferior/lateral leads (digoxin effect)'
-        : allText.includes('pericarditis')
-        ? 'Diffuse concave ST elevation pattern simulated'
-        : isAcsContext
-        ? 'Anterior/precordial ST deviation flagged for serial comparison'
-        : 'Isoelectric at J-point across precordial/limb leads',
-      tWave: isHyperK
-        ? 'Prominent narrow-based symmetric peaked T-waves'
-        : allText.includes('hypokalemia')
-        ? 'Flattened T-wave amplitude with prominent U-wave'
-        : 'Normal concordant polarity',
+      stSegment: 'Correlate with acute presentation & baseline',
+      tWave: 'Correlate with serum electrolytes & ischemia screen',
       qtcInterval: `${tel.qtIntervalMs} ms raw / ${tel.qtcBazettMs} ms (Bazett)`,
     },
     contextCrossReferences: crossRefs,
-    categorizedDifferentials,
+    categorizedDifferentials: {
+      mostLikely: [
+        {
+          condition: tel.rhythmLabel,
+          probabilityNote: 'Preliminary telemetry match',
+          supportingFeatures: `HR ${tel.heartRateBpm} BPM, PR ${tel.prIntervalMs} ms, QRS ${tel.qrsDurationMs} ms, QTc ${tel.qtcBazettMs} ms.`,
+          distinguishingTest: 'Connect Render Cloud API or Free Cloud LLM key for full 3-tier synthesis.',
+        },
+      ],
+      mustNotMiss: [
+        {
+          condition: 'Acute Coronary Occlusion / Electrolyte Crisis / Torsades Risk',
+          probabilityNote: 'High-acuity exclusion diagnosis',
+          supportingFeatures: 'Verify ST-segment, T-wave, and QTc evolution serially.',
+          distinguishingTest: 'Serial 12-lead ECGs q15m, hs-Troponin, K+/Mg2+/Ca2+.',
+        },
+      ],
+      lessLikely: [],
+    },
     treatmentRecommendations: {
       pharmacotherapy,
-      interventionalOrSurgical,
-      lifestyleAndMonitoring,
-      protocolStandardsCited: [
-        '2025 ACC/AHA/ACEP/SCAI Acute Coronary Syndromes Guideline',
-        'AHA/ACC/HRS Ventricular Arrhythmias & Sudden Cardiac Death Guideline',
-        'ESC Clinical Practice Guidelines & FDA Approved Drug Labeling',
+      interventionalOrSurgical: [
+        'Follow ACC/AHA/ESC emergency pathways immediately if high-acuity symptoms or STEMI criteria are present.',
       ],
+      lifestyleAndMonitoring: [
+        'Click ⚙ in the top-right of this panel to verify your free Render backend URL or Gemini/Groq API key.',
+      ],
+      protocolStandardsCited: ['ACC/AHA/ESC Clinical Practice Guidelines'],
     },
     redFlags,
     ragEvidence,
