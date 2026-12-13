@@ -1,3 +1,12 @@
+export const DEFAULT_AI_PROVIDER_CONFIG: AiProviderConfig = {
+  mode: 'auto',
+  baseUrl:
+    import.meta.env.VITE_AI_BASE_URL ??
+    'https://generativelanguage.googleapis.com/v1beta/openai',
+  apiKey: import.meta.env.VITE_AI_API_KEY ?? '',
+  model: import.meta.env.VITE_AI_MODEL ?? 'gemini-3.8-flash',
+};
+
 import {
   CategorizedDifferentials,
   ClinicalOntologyItem,
