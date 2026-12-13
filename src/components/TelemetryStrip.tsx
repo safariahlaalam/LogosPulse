@@ -1,40 +1,29 @@
 import React from 'react';
-import { motion } from 'framer-motion';
-import { Activity, AlertTriangle, CheckCircle2, HeartPulse } from 'lucide-react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { ClinicalTelemetry } from '../types/ecg';
 
 interface TelemetryStripProps {
   telemetry: ClinicalTelemetry;
 }
 
-const cardVariants = {
-  hidden: { opacity: 0, y: 10 },
-  visible: (i: number) => ({
-    opacity: 1,
-    y: 0,
-    transition: {
-      delay: i * 0.06,
-      duration: 0.35,
-      ease: [0.16, 1, 0.3, 1],
-    },
-  }),
-};
-
 export const TelemetryStrip: React.FC<TelemetryStripProps> = ({ telemetry }) => {
   const severityStyles = {
     normal: {
-      badge: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25',
-      value: 'text-emerald-400',
+      badge:
+        'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+      value: 'text-emerald-600 dark:text-emerald-400',
       Icon: CheckCircle2,
     },
     borderline: {
-      badge: 'bg-amber-500/10 text-amber-400 border-amber-500/25',
-      value: 'text-amber-400',
+      badge:
+        'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/30',
+      value: 'text-amber-600 dark:text-amber-400',
       Icon: AlertTriangle,
     },
     critical: {
-      badge: 'bg-rose-500/10 text-rose-400 border-rose-500/25',
-      value: 'text-rose-400',
+      badge:
+        'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/30',
+      value: 'text-rose-600 dark:text-rose-400',
       Icon: AlertTriangle,
     },
   }[telemetry.severity];
@@ -42,91 +31,48 @@ export const TelemetryStrip: React.FC<TelemetryStripProps> = ({ telemetry }) => 
   const StatusIcon = severityStyles.Icon;
 
   const metrics = [
-    {
-      label: 'HEART RATE',
-      value: `${telemetry.heartRateBpm}`,
-      unit: 'BPM',
-      highlight: true,
-    },
-    {
-      label: 'PR INTERVAL',
-      value: `${telemetry.prIntervalMs}`,
-      unit: 'ms',
-      highlight: false,
-    },
-    {
-      label: 'QRS DURATION',
-      value: `${telemetry.qrsDurationMs}`,
-      unit: 'ms',
-      highlight: false,
-    },
-    {
-      label: 'QT / QTc (BAZETT)',
-      value: `${telemetry.qtIntervalMs} / ${telemetry.qtcBazettMs}`,
-      unit: 'ms',
-      highlight: telemetry.qtcBazettMs > 455,
-    },
+    { label: 'HR', value: `${telemetry.heartRateBpm}`, unit: 'BPM', accent: true },
+    { label: 'PR', value: `${telemetry.prIntervalMs}`, unit: 'ms', accent: false },
+    { label: 'QRS', value: `${telemetry.qrsDurationMs}`, unit: 'ms', accent: telemetry.qrsDurationMs >= 120 },
+    { label: 'QTc', value: `${telemetry.qtcBazettMs}`, unit: 'ms', accent: telemetry.qtcBazettMs >= 460 },
   ];
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-      {metrics.map((metric, idx) => (
-        <motion.div
-          key={metric.label}
-          custom={idx}
-          initial="hidden"
-          animate="visible"
-          variants={cardVariants}
-          className="bg-obsidian-card border border-obsidian-border rounded-xl px-4 py-3 flex flex-col justify-between"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium tracking-wider text-slate-400">
-              {metric.label}
+    <div className="bg-obsidian-card border border-obsidian-border rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
+      <div className="flex items-center gap-6 flex-wrap">
+        {metrics.map((m) => (
+          <div key={m.label} className="flex items-baseline gap-1.5">
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              {m.label}
             </span>
-            {idx === 0 && <HeartPulse className="w-3.5 h-3.5 text-slate-500" />}
-            {idx > 0 && <Activity className="w-3.5 h-3.5 text-slate-600" />}
-          </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
             <span
-              className={`text-2xl font-semibold font-mono-tabular tracking-tight ${
-                metric.highlight ? severityStyles.value : 'text-alabaster'
+              className={`text-xl font-semibold font-mono-tabular tracking-tight ${
+                m.accent ? severityStyles.value : 'text-alabaster'
               }`}
             >
-              {metric.value}
+              {m.value}
             </span>
-            <span className="text-xs font-mono-tabular text-slate-500">{metric.unit}</span>
+            <span className="text-[10px] font-mono-tabular text-slate-400">
+              {m.unit}
+            </span>
           </div>
-        </motion.div>
-      ))}
+        ))}
+      </div>
 
-      {/* Clinical Interpretation Card */}
-      <motion.div
-        custom={4}
-        initial="hidden"
-        animate="visible"
-        variants={cardVariants}
-        className="col-span-2 lg:col-span-1 bg-obsidian-card border border-obsidian-border rounded-xl px-4 py-3 flex flex-col justify-between"
+      <div
+        className="flex items-center gap-2.5 min-w-0 max-w-full"
+        title={telemetry.clinicalNotes.join(' ')}
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium tracking-wider text-slate-400">
-            PRELIMINARY STATUS
-          </span>
-          <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${severityStyles.badge}`}
-          >
-            <StatusIcon className="w-3 h-3" />
-            {telemetry.severity.toUpperCase()}
-          </span>
-        </div>
-        <div className="mt-2">
-          <p className="text-sm font-medium text-alabaster truncate">
-            {telemetry.rhythmLabel}
-          </p>
-          <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-1" title={telemetry.clinicalNotes.join(' ')}>
-            {telemetry.clinicalNotes[0]}
-          </p>
-        </div>
-      </motion.div>
+        <span
+          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide border shrink-0 ${severityStyles.badge}`}
+        >
+          <StatusIcon className="w-3 h-3" />
+          {telemetry.severity}
+        </span>
+        <span className="text-xs font-medium text-alabaster truncate max-w-[280px]">
+          {telemetry.rhythmLabel}
+        </span>
+      </div>
     </div>
   );
 };
