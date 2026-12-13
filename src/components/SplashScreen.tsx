@@ -1,261 +1,232 @@
-@'
-import React, { useEffect } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { LogosCompanyLogo } from './LogosCompanyLogo';
 
 interface SplashScreenProps {
   onComplete: () => void;
 }
 
-const EASE_DRAMATIC: [number, number, number, number] = [0.16, 1, 0.3, 1];
+const EASE_CINEMATIC: [number, number, number, number] = [0.16, 1, 0.3, 1];
+const COMPANY_STAGE_MS = 2300;
 const TOTAL_SPLASH_MS = 5000;
 
 export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
   const prefersReducedMotion = useReducedMotion();
+  const [stage, setStage] = useState<'company' | 'app'>('company');
 
   useEffect(() => {
-    const duration = prefersReducedMotion ? 1200 : TOTAL_SPLASH_MS;
-    const timer = window.setTimeout(onComplete, duration);
-    return () => window.clearTimeout(timer);
+    const stageSwitchDelay = prefersReducedMotion ? 550 : COMPANY_STAGE_MS;
+    const totalDuration = prefersReducedMotion ? 1300 : TOTAL_SPLASH_MS;
+
+    const stageTimer = window.setTimeout(() => {
+      setStage('app');
+    }, stageSwitchDelay);
+
+    const completeTimer = window.setTimeout(() => {
+      onComplete();
+    }, totalDuration);
+
+    return () => {
+      window.clearTimeout(stageTimer);
+      window.clearTimeout(completeTimer);
+    };
   }, [onComplete, prefersReducedMotion]);
 
   return (
     <motion.div
-      key="logospulse-dramatic-splash"
+      key="logos-to-logospulse-splash"
       initial={{ opacity: 1 }}
       exit={{
         opacity: 0,
-        scale: prefersReducedMotion ? 1 : 1.08,
-        filter: prefersReducedMotion ? 'none' : 'blur(10px)',
-        transition: { duration: 0.75, ease: EASE_DRAMATIC },
+        scale: prefersReducedMotion ? 1 : 1.05,
+        filter: prefersReducedMotion ? 'none' : 'blur(8px)',
+        transition: { duration: 0.7, ease: EASE_CINEMATIC },
       }}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#030407] overflow-hidden select-none"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden select-none bg-[#000000]"
     >
+      {/* Background transition: Pure Pitch-Black (#000000) for LOGOS -> Deep Obsidian (#06080D) for LogosPulse */}
       <motion.div
         initial={{ opacity: 0 }}
-        animate={{ opacity: [0, 0.22, 0.14] }}
-        transition={{ duration: 4.4, times: [0, 0.45, 1], ease: 'easeInOut' }}
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage:
-            'linear-gradient(to right, rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.035) 1px, transparent 1px)',
-          backgroundSize: '36px 36px',
-        }}
+        animate={{ opacity: stage === 'app' ? 1 : 0 }}
+        transition={{ duration: 0.9, ease: EASE_CINEMATIC }}
+        className="pointer-events-none absolute inset-0 bg-[#06080D]"
       />
 
+      {/* Ambient radial light bloom during transition */}
       <motion.div
-        initial={{ opacity: 0, scale: 0.55 }}
         animate={{
-          opacity: prefersReducedMotion ? 0.5 : [0, 0.85, 0.65, 0.95],
-          scale: prefersReducedMotion ? 1 : [0.55, 1.05, 0.98, 1.18],
+          opacity: stage === 'company' ? [0.15, 0.42, 0.32] : [0.35, 0.85, 0.6],
+          scale: stage === 'company' ? 0.94 : 1.12,
         }}
-        transition={{
-          duration: prefersReducedMotion ? 0.4 : 4.6,
-          times: [0, 0.35, 0.7, 1],
-          ease: EASE_DRAMATIC,
-        }}
-        className="pointer-events-none absolute h-[420px] w-[420px] rounded-full blur-3xl"
+        transition={{ duration: 1.4, ease: EASE_CINEMATIC }}
+        className="pointer-events-none absolute h-[380px] w-[380px] rounded-full blur-3xl"
         style={{
           background:
-            'radial-gradient(circle, rgba(255,255,255,0.18) 0%, rgba(16,185,129,0.12) 42%, rgba(3,4,7,0) 74%)',
+            stage === 'company'
+              ? 'radial-gradient(circle, rgba(255,255,255,0.14) 0%, rgba(0,0,0,0) 70%)'
+              : 'radial-gradient(circle, rgba(255,255,255,0.16) 0%, rgba(16,185,129,0.16) 45%, rgba(6,8,13,0) 75%)',
         }}
       />
 
-      {!prefersReducedMotion && (
-        <motion.div
-          initial={{ opacity: 0, scale: 0.7 }}
-          animate={{ opacity: [0, 0.45, 0], scale: [0.7, 1.85, 2.35] }}
-          transition={{ delay: 2.35, duration: 2.2, ease: EASE_DRAMATIC }}
-          className="pointer-events-none absolute h-56 w-56 rounded-full border border-white/30"
-        />
-      )}
-
-      <div className="relative flex flex-col items-center">
-        <motion.div
-          initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.84 }}
-          animate={{
-            opacity: 1,
-            scale: prefersReducedMotion ? 1 : [0.84, 1.0, 1.0, 1.04],
-          }}
-          transition={{
-            duration: prefersReducedMotion ? 0.3 : 4.6,
-            times: [0, 0.28, 0.82, 1],
-            ease: EASE_DRAMATIC,
-          }}
-        >
-          <svg
-            width="210"
-            height="210"
-            viewBox="0 0 120 120"
-            fill="none"
-            aria-label="LogosPulse Dramatic Brand Reveal"
-            className="overflow-visible"
-          >
-            <defs>
-              <filter id="lp-dramatic-white-halo" x="-50%" y="-50%" width="200%" height="200%">
-                <feGaussianBlur stdDeviation="3.4" result="blurWide" />
-                <feGaussianBlur stdDeviation="1.1" result="blurTight" />
-                <feMerge>
-                  <feMergeNode in="blurWide" />
-                  <feMergeNode in="blurTight" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-
-              <filter id="lp-dramatic-emerald-glow" x="-40%" y="-40%" width="180%" height="180%">
-                <feGaussianBlur stdDeviation="2.4" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-            </defs>
-
-            <motion.circle
-              cx="60"
-              cy="60"
-              r="44"
-              stroke="#FFFFFF"
-              strokeWidth="3.2"
-              pathLength={1}
-              strokeDasharray={1}
-              filter="url(#lp-dramatic-white-halo)"
-              initial={{
-                strokeDashoffset: prefersReducedMotion ? 0 : 1,
-                opacity: prefersReducedMotion ? 1 : 0,
+      {/* Center Stage Container */}
+      <div className="relative flex flex-col items-center justify-center">
+        <AnimatePresence mode="wait">
+          {stage === 'company' ? (
+            /* ============================================================
+               STAGE 1: EXACT LOGOS COMPANY MARK ON PITCH-BLACK (#000000)
+               ============================================================ */
+            <motion.div
+              key="stage-logos-company"
+              initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{
+                opacity: 0,
+                scale: prefersReducedMotion ? 1 : 1.15,
+                filter: prefersReducedMotion ? 'none' : 'blur(10px)',
+                transition: { duration: 0.65, ease: EASE_CINEMATIC },
               }}
-              animate={{ strokeDashoffset: 0, opacity: 1 }}
-              transition={{
-                strokeDashoffset: { duration: prefersReducedMotion ? 0 : 1.35, ease: EASE_DRAMATIC },
-                opacity: { duration: 0.45 },
-              }}
-            />
-
-            <g filter="url(#lp-dramatic-white-halo)">
-              <motion.path
-                d="M60 32.5 L42.5 81.5"
-                stroke="#FFFFFF"
-                strokeWidth="5.2"
-                strokeLinecap="square"
-                pathLength={1}
-                strokeDasharray={1}
-                initial={{
-                  strokeDashoffset: prefersReducedMotion ? 0 : 1,
-                  opacity: prefersReducedMotion ? 1 : 0,
-                }}
-                animate={{ strokeDashoffset: 0, opacity: 1 }}
-                transition={{
-                  delay: prefersReducedMotion ? 0 : 0.45,
-                  strokeDashoffset: { duration: prefersReducedMotion ? 0 : 0.95, ease: EASE_DRAMATIC },
-                  opacity: { delay: prefersReducedMotion ? 0 : 0.45, duration: 0.3 },
-                }}
-              />
-              <motion.path
-                d="M60 32.5 L77.5 81.5"
-                stroke="#FFFFFF"
-                strokeWidth="5.2"
-                strokeLinecap="square"
-                pathLength={1}
-                strokeDasharray={1}
-                initial={{
-                  strokeDashoffset: prefersReducedMotion ? 0 : 1,
-                  opacity: prefersReducedMotion ? 1 : 0,
-                }}
-                animate={{ strokeDashoffset: 0, opacity: 1 }}
-                transition={{
-                  delay: prefersReducedMotion ? 0 : 0.55,
-                  strokeDashoffset: { duration: prefersReducedMotion ? 0 : 0.95, ease: EASE_DRAMATIC },
-                  opacity: { delay: prefersReducedMotion ? 0 : 0.55, duration: 0.3 },
-                }}
-              />
-              <motion.path
-                d="M36.5 82.0 H49.0 M71.0 82.0 H83.5"
-                stroke="#FFFFFF"
-                strokeWidth="3.8"
-                strokeLinecap="round"
-                initial={{ opacity: prefersReducedMotion ? 1 : 0, scaleX: prefersReducedMotion ? 1 : 0.3 }}
-                animate={{ opacity: 1, scaleX: 1 }}
-                transition={{
-                  delay: prefersReducedMotion ? 0 : 1.15,
-                  duration: prefersReducedMotion ? 0 : 0.55,
-                  ease: EASE_DRAMATIC,
-                }}
-              />
-            </g>
-
-            <motion.path
-              d="M8 65 H24 C27 65 28.5 59.5 31.5 59.5 C34.5 59.5 36 65 39 65 H43.5 L47 72 L60 36 L67.5 76.5 L72.5 65 H80 C83.5 65 86 58 90.5 58 C95 58 97 65 100.5 65 H112"
-              stroke="#10B981"
-              strokeWidth="2.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              pathLength={1}
-              strokeDasharray={1}
-              filter="url(#lp-dramatic-emerald-glow)"
+              transition={{ duration: 0.85, ease: EASE_CINEMATIC }}
+              className="flex flex-col items-center justify-center"
+            >
+              <LogosCompanyLogo size={212} />
+            </motion.div>
+          ) : (
+            /* ============================================================
+               STAGE 2: LOGOSPULSE APP LOGO (Squircle + Lambda + ECG Wave)
+               ============================================================ */
+            <motion.div
+              key="stage-logospulse-app"
               initial={{
-                strokeDashoffset: prefersReducedMotion ? 0 : 1,
-                opacity: prefersReducedMotion ? 0.9 : 0,
+                opacity: 0,
+                scale: prefersReducedMotion ? 1 : 0.82,
+                filter: prefersReducedMotion ? 'none' : 'blur(8px)',
               }}
               animate={{
-                strokeDashoffset: 0,
-                opacity: prefersReducedMotion ? 0.9 : [0, 1, 1, 0.85],
+                opacity: 1,
+                scale: 1,
+                filter: 'blur(0px)',
               }}
-              transition={{
-                delay: prefersReducedMotion ? 0 : 2.1,
-                strokeDashoffset: { duration: prefersReducedMotion ? 0 : 1.35, ease: EASE_DRAMATIC },
-                opacity: { delay: prefersReducedMotion ? 0 : 2.1, duration: 1.8 },
-              }}
-            />
+              transition={{ duration: 0.85, ease: EASE_CINEMATIC }}
+              className="flex flex-col items-center"
+            >
+              <svg
+                width="206"
+                height="206"
+                viewBox="0 0 64 64"
+                fill="none"
+                aria-label="LogosPulse App Logo"
+                className="overflow-visible drop-shadow-[0_18px_42px_rgba(0,0,0,0.85)]"
+              >
+                <defs>
+                  <clipPath id="splash-app-disc-clip">
+                    <circle cx="32" cy="32" r="22.5" />
+                  </clipPath>
+                  <filter id="splash-app-ring-glow" x="-35%" y="-35%" width="170%" height="170%">
+                    <feGaussianBlur stdDeviation="1.7" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                  <filter id="splash-app-ecg-glow" x="-35%" y="-35%" width="170%" height="170%">
+                    <feGaussianBlur stdDeviation="1.5" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                </defs>
 
-            <motion.circle
-              cx="60"
-              cy="36"
-              r="3.2"
-              fill="#A7F3D0"
-              filter="url(#lp-dramatic-emerald-glow)"
-              initial={{ opacity: 0, scale: 0.2 }}
-              animate={{
-                opacity: prefersReducedMotion ? 0.8 : [0, 1, 0.85],
-                scale: prefersReducedMotion ? 1 : [0.2, 1.7, 1.1],
-              }}
-              transition={{
-                delay: prefersReducedMotion ? 0 : 2.65,
-                duration: 0.85,
-                ease: EASE_DRAMATIC,
-              }}
-            />
-          </svg>
-        </motion.div>
+                {/* Rounded Squircle App Badge */}
+                <rect
+                  x="2"
+                  y="2"
+                  width="60"
+                  height="60"
+                  rx="15"
+                  fill="#0A0C12"
+                  stroke="#1E2332"
+                  strokeWidth="1.5"
+                />
 
-        <motion.div
-          initial={{ opacity: 0, y: 12, letterSpacing: '0.18em' }}
-          animate={{ opacity: 1, y: 0, letterSpacing: '0.04em' }}
-          transition={{
-            delay: prefersReducedMotion ? 0.15 : 2.45,
-            duration: prefersReducedMotion ? 0.25 : 1.1,
-            ease: EASE_DRAMATIC,
-          }}
-          className="mt-6 text-center"
-        >
-          <div className="text-2xl font-semibold text-white tracking-tight">
-            Logos<span className="text-emerald-400">Pulse</span>
-          </div>
-          <div className="mt-1.5 text-[10px] font-mono-tabular uppercase tracking-[0.32em] text-slate-400">
-            by Logos · 12-Lead Clinical Telemetry
-          </div>
-        </motion.div>
+                {/* Dual-tone silver-white interior + white serif Lambda */}
+                <g clipPath="url(#splash-app-disc-clip)">
+                  <rect x="8" y="8" width="48" height="26.5" fill="#ECECEC" />
+                  <rect x="8" y="34.5" width="48" height="22" fill="#E2E4E9" />
+                  <path d="M32 16.5 L22.2 43.2" stroke="#FFFFFF" strokeWidth="3.6" strokeLinecap="butt" />
+                  <path d="M32 16.5 L41.8 43.2" stroke="#FFFFFF" strokeWidth="3.6" strokeLinecap="butt" />
+                  <path d="M18.8 43.6 H26.2" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" />
+                  <path d="M37.8 43.6 H45.2" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" />
+                </g>
+
+                {/* Glowing White Ring */}
+                <circle
+                  cx="32"
+                  cy="32"
+                  r="22.5"
+                  stroke="#FFFFFF"
+                  strokeWidth="2.6"
+                  filter="url(#splash-app-ring-glow)"
+                />
+
+                {/* Animated Emerald ECG Waveform upon the Lambda */}
+                <motion.path
+                  d="M12.5 34.5 H17.2 C18.7 34.5 19.6 31.3 21.2 31.3 C22.8 31.3 23.7 34.5 25.2 34.5 H27.2 L29.0 38.4 L32.0 21.8 L35.2 40.2 L37.3 34.5 H40.5 C42.3 34.5 43.5 30.8 45.8 30.8 C48.1 30.8 49.1 34.5 50.8 34.5 H51.8"
+                  stroke="#0AB37A"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  pathLength={1}
+                  strokeDasharray={1}
+                  filter="url(#splash-app-ecg-glow)"
+                  initial={{ strokeDashoffset: prefersReducedMotion ? 0 : 1 }}
+                  animate={{ strokeDashoffset: 0 }}
+                  transition={{ delay: 0.2, duration: 1.05, ease: EASE_CINEMATIC }}
+                />
+
+                {/* Glowing Mint R-Wave Apex Dot */}
+                <motion.circle
+                  cx="32"
+                  cy="21.8"
+                  r="1.95"
+                  fill="#6EE7B7"
+                  filter="url(#splash-app-ecg-glow)"
+                  initial={{ opacity: 0, scale: 0.3 }}
+                  animate={{ opacity: 1, scale: [0.3, 1.45, 1] }}
+                  transition={{ delay: 0.65, duration: 0.55, ease: EASE_CINEMATIC }}
+                />
+              </svg>
+
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.3, duration: 0.7, ease: EASE_CINEMATIC }}
+                className="mt-6 text-center"
+              >
+                <div className="text-2xl font-semibold text-white tracking-tight">
+                  Logos<span className="text-emerald-400">Pulse</span>
+                </div>
+                <div className="mt-1.5 text-[10px] font-mono-tabular uppercase tracking-[0.28em] text-slate-400">
+                  by LOGOS · 12-Lead Clinical Telemetry
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
+      {/* Bottom Progress Indicator & Skip Button */}
       <div className="absolute bottom-6 inset-x-0 px-8 flex items-center justify-between">
         <div className="w-32 h-0.5 bg-white/10 rounded-full overflow-hidden">
           <motion.div
             initial={{ scaleX: 0 }}
             animate={{ scaleX: 1 }}
             transition={{
-              duration: (prefersReducedMotion ? 1200 : TOTAL_SPLASH_MS) / 1000,
+              duration: (prefersReducedMotion ? 1300 : TOTAL_SPLASH_MS) / 1000,
               ease: 'linear',
             }}
             style={{ transformOrigin: 'left' }}
-            className="h-full bg-gradient-to-r from-white/70 to-emerald-400"
+            className="h-full bg-gradient-to-r from-white to-emerald-400"
           />
         </div>
 
@@ -270,4 +241,3 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
     </motion.div>
   );
 };
-'@ | Set-Content -Encoding utf8 src\components\SplashScreen.tsx
