@@ -1,197 +1,191 @@
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { LogosCompanyLogo } from './LogosCompanyLogo';
-import { LogosPulseLogo } from './LogosPulseLogo';
+import { AnimatePresence, motion } from 'framer-motion';
 
-interface SplashScreenProps {
-  onComplete: () => void;
+export interface SplashScreenProps {
+  onComplete?: () => void;
+  onFinish?: () => void;
+  durationMs?: number;
 }
 
-const EASE_CINEMATIC: [number, number, number, number] = [0.16, 1, 0.3, 1];
-const SUBMERGE_STAGE_MS = 2150;
-const TOTAL_SPLASH_MS = 5000;
+export const SplashScreen: React.FC<SplashScreenProps> = ({
+  onComplete,
+  onFinish,
+  durationMs = 5000,
+}) => {
+  const [stage, setStage] = useState<'logos' | 'logospulse'>('logos');
 
-export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
-  const prefersReducedMotion = useReducedMotion();
-  const [phase, setPhase] = useState<'logos-company' | 'logos-pulse'>('logos-company');
+  const handleComplete = () => {
+    onComplete?.();
+    onFinish?.();
+  };
 
   useEffect(() => {
-    const switchDelay = prefersReducedMotion ? 600 : SUBMERGE_STAGE_MS;
-    const finishDelay = prefersReducedMotion ? 1300 : TOTAL_SPLASH_MS;
+    const stageSwitchMs = Math.round(durationMs * 0.44);
+    const stageTimer = window.setTimeout(() => {
+      setStage('logospulse');
+    }, stageSwitchMs);
 
-    const switchTimer = window.setTimeout(() => {
-      setPhase('logos-pulse');
-    }, switchDelay);
-
-    const completeTimer = window.setTimeout(() => {
-      onComplete();
-    }, finishDelay);
+    const finishTimer = window.setTimeout(() => {
+      handleComplete();
+    }, durationMs);
 
     return () => {
-      window.clearTimeout(switchTimer);
-      window.clearTimeout(completeTimer);
+      window.clearTimeout(stageTimer);
+      window.clearTimeout(finishTimer);
     };
-  }, [onComplete, prefersReducedMotion]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [durationMs]);
 
   return (
     <motion.div
-      key="logos-dramatic-splash"
       initial={{ opacity: 1 }}
-      exit={{
-        opacity: 0,
-        scale: prefersReducedMotion ? 1 : 1.03,
-        transition: { duration: 0.65, ease: EASE_CINEMATIC },
-      }}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden select-none bg-[#000000]"
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.45, ease: 'easeInOut' }}
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#090A0F] text-[#F8FAFC] select-none overflow-hidden"
     >
-      {/* Subtle clinical grid backdrop that fades in gently during Stage 2 */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: phase === 'logos-pulse' ? 0.28 : 0 }}
-        transition={{ duration: 0.85, ease: EASE_CINEMATIC }}
-        className="pointer-events-none absolute inset-0 bg-[#07090E]"
+      {/* Subtle Clinical Grid Backdrop */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.07]"
         style={{
           backgroundImage:
-            'linear-gradient(to right, rgba(255,255,255,0.025) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.025) 1px, transparent 1px)',
-          backgroundSize: '40px 40px',
+            'linear-gradient(to right, #1E2230 1px, transparent 1px), linear-gradient(to bottom, #1E2230 1px, transparent 1px)',
+          backgroundSize: '32px 32px',
         }}
       />
 
-      <div className="relative flex flex-col items-center justify-center">
-        <AnimatePresence mode="wait">
-          {phase === 'logos-company' ? (
-            /* ============================================================
-               PHASE 1: LOGOS COMPANY LOGO SURFACES FAST FROM #000000,
-               FOLLOWED BY "Logos" BELOW IT, THEN BOTH SUBMERGE
-               ============================================================ */
-            <motion.div
-              key="phase-logos-company"
-              initial={{ opacity: 1 }}
-              exit={{
-                opacity: 0,
-                scale: prefersReducedMotion ? 1 : 0.78,
-                y: prefersReducedMotion ? 0 : 18,
-                filter: prefersReducedMotion ? 'none' : 'blur(8px)',
-                transition: { duration: 0.55, ease: EASE_CINEMATIC },
-              }}
-              className="flex flex-col items-center justify-center"
-            >
-              {/* Fast surfacing of the exact Logos mark from pitch black */}
-              <motion.div
-                initial={{
-                  opacity: 0,
-                  scale: prefersReducedMotion ? 1 : 0.72,
-                  y: prefersReducedMotion ? 0 : 14,
-                }}
-                animate={{
-                  opacity: 1,
-                  scale: 1,
-                  y: 0,
-                }}
-                transition={{
-                  duration: prefersReducedMotion ? 0.25 : 0.62,
-                  ease: EASE_CINEMATIC,
-                }}
-              >
-                <LogosCompanyLogo size={208} />
-              </motion.div>
+      {/* Top-Right Skip Control */}
+      <button
+        type="button"
+        onClick={handleComplete}
+        className="absolute top-5 right-6 px-3 py-1 rounded-md border border-[#1E2230] bg-[#0F111A] text-[11px] font-mono tracking-wider uppercase text-slate-400 hover:text-[#F8FAFC] hover:border-emerald-500/40 transition-colors"
+      >
+        Skip Intro
+      </button>
 
-              {/* "Logos" name appears cleanly underneath */}
-              <motion.div
-                initial={{
-                  opacity: 0,
-                  y: prefersReducedMotion ? 0 : 10,
-                  letterSpacing: '0.42em',
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                  letterSpacing: '0.28em',
-                }}
-                transition={{
-                  delay: prefersReducedMotion ? 0.1 : 0.52,
-                  duration: prefersReducedMotion ? 0.25 : 0.65,
-                  ease: EASE_CINEMATIC,
-                }}
-                className="mt-6 text-2xl font-medium text-white uppercase pl-[0.28em]"
-              >
-                Logos
-              </motion.div>
-            </motion.div>
-          ) : (
-            /* ============================================================
-               PHASE 2: NON-NEON LOGOSPULSE ICON EMERGES WITH
-               "LogosPulse" AND "from Logos" BELOW IT
-               ============================================================ */
-            <motion.div
-              key="phase-logos-pulse"
-              initial={{
-                opacity: 0,
-                scale: prefersReducedMotion ? 1 : 0.84,
-                y: prefersReducedMotion ? 0 : 14,
-              }}
-              animate={{
-                opacity: 1,
-                scale: 1,
-                y: 0,
-              }}
-              transition={{
-                duration: prefersReducedMotion ? 0.25 : 0.75,
-                ease: EASE_CINEMATIC,
-              }}
-              className="flex flex-col items-center justify-center"
-            >
-              {/* Non-neon LogosPulse icon */}
-              <div className="rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.9)]">
-                <LogosPulseLogo variant="icon" size={184} />
-              </div>
+      {/* Center Emblem & Brand Reveal */}
+      <div className="relative flex flex-col items-center">
+        <div className="relative w-28 h-28 flex items-center justify-center">
+          <svg
+            viewBox="0 0 64 64"
+            fill="none"
+            className="w-full h-full overflow-visible"
+            aria-label="LogosPulse Emblem"
+          >
+            {/* Outer Precision Ring */}
+            <motion.circle
+              cx="32"
+              cy="32"
+              r="24"
+              stroke="#F8FAFC"
+              strokeWidth="2.1"
+              pathLength={1}
+              strokeDasharray="1"
+              initial={{ strokeDashoffset: 1, opacity: 0.25 }}
+              animate={{ strokeDashoffset: 0, opacity: 1 }}
+              transition={{ duration: 0.95, ease: [0.16, 1, 0.3, 1] }}
+            />
 
-              {/* "LogosPulse" title + "from Logos" subtitle */}
-              <motion.div
-                initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  delay: prefersReducedMotion ? 0.1 : 0.35,
-                  duration: prefersReducedMotion ? 0.25 : 0.65,
-                  ease: EASE_CINEMATIC,
-                }}
-                className="mt-6 text-center"
-              >
-                <div className="text-3xl font-semibold tracking-tight text-white">
-                  Logos<span className="text-emerald-400">Pulse</span>
-                </div>
-                <div className="mt-1.5 text-xs font-mono-tabular uppercase tracking-[0.26em] text-slate-400">
-                  from Logos
-                </div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+            {/* Logos Architectural Monogram */}
+            <motion.path
+              d="M 31.1 17.5 L 32.9 17.5 L 41.6 43.2 Q 41.9 44.1 42.9 44.1 L 44.5 44.1 L 44.5 45.6 L 35.6 45.6 L 35.6 44.1 L 37.0 44.1 Q 38.0 44.1 38.3 43.2 L 31.6 22.4 L 24.5 43.2 Q 24.8 44.1 25.8 44.1 L 27.4 44.1 L 27.4 45.6 L 19.5 45.6 L 19.5 44.1 L 21.1 44.1 Q 22.1 44.1 22.4 43.2 Z"
+              fill="#F8FAFC"
+              initial={{ opacity: 0, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.7, delay: 0.2, ease: 'easeOut' }}
+            />
 
-      {/* Bottom 5-second progress bar & skip button */}
-      <div className="absolute bottom-6 inset-x-0 px-8 flex items-center justify-between">
-        <div className="w-36 h-0.5 bg-white/10 rounded-full overflow-hidden">
-          <motion.div
-            initial={{ scaleX: 0 }}
-            animate={{ scaleX: 1 }}
-            transition={{
-              duration: (prefersReducedMotion ? 1300 : TOTAL_SPLASH_MS) / 1000,
-              ease: 'linear',
-            }}
-            style={{ transformOrigin: 'left' }}
-            className="h-full bg-gradient-to-r from-white to-emerald-400"
-          />
+            {/* Stage 2: Clinical ECG P-QRS-T Trace */}
+            {stage === 'logospulse' && (
+              <>
+                <motion.path
+                  d="M 10.5 34.5 H 16.8 C 18.2 34.5 19.0 31.6 20.4 31.6 C 21.8 31.6 22.6 34.5 24.0 34.5 H 26.2 L 28.0 38.2 L 32.0 21.2 L 35.6 40.4 L 37.8 34.5 H 41.0 C 42.8 34.5 44.0 31.0 46.2 31.0 C 48.4 31.0 49.4 34.5 51.0 34.5 H 53.5"
+                  stroke="#090A0F"
+                  strokeWidth="4.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  pathLength={1}
+                  strokeDasharray="1"
+                  initial={{ strokeDashoffset: 1 }}
+                  animate={{ strokeDashoffset: 0 }}
+                  transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
+                />
+                <motion.path
+                  d="M 10.5 34.5 H 16.8 C 18.2 34.5 19.0 31.6 20.4 31.6 C 21.8 31.6 22.6 34.5 24.0 34.5 H 26.2 L 28.0 38.2 L 32.0 21.2 L 35.6 40.4 L 37.8 34.5 H 41.0 C 42.8 34.5 44.0 31.0 46.2 31.0 C 48.4 31.0 49.4 34.5 51.0 34.5 H 53.5"
+                  stroke="#10B981"
+                  strokeWidth="2.3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  pathLength={1}
+                  strokeDasharray="1"
+                  initial={{ strokeDashoffset: 1 }}
+                  animate={{ strokeDashoffset: 0 }}
+                  transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
+                />
+                <motion.circle
+                  cx="32"
+                  cy="21.2"
+                  r="2.1"
+                  fill="#10B981"
+                  initial={{ opacity: 0, scale: 0 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.25, delay: 0.45 }}
+                />
+              </>
+            )}
+          </svg>
         </div>
 
-        <button
-          type="button"
-          onClick={onComplete}
-          className="text-[11px] font-mono-tabular uppercase tracking-widest text-slate-500 hover:text-slate-200 transition-colors"
-        >
-          Enter Workstation →
-        </button>
+        {/* Two-Stage Wordmark Transition */}
+        <div className="mt-6 h-20 flex flex-col items-center justify-center text-center">
+          <AnimatePresence mode="wait">
+            {stage === 'logos' ? (
+              <motion.div
+                key="stage-logos"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.35, ease: 'easeOut' }}
+                className="space-y-1.5"
+              >
+                <div className="text-2xl font-bold tracking-[0.28em] text-[#F8FAFC]">
+                  LOGOS
+                </div>
+                <div className="text-[11px] font-mono tracking-[0.2em] uppercase text-slate-400">
+                  Clinical Systems &amp; Diagnostics
+                </div>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="stage-logospulse"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.35, ease: 'easeOut' }}
+                className="space-y-1.5"
+              >
+                <div className="text-3xl font-bold tracking-tight text-[#F8FAFC]">
+                  Logos<span className="text-[#10B981]">Pulse</span>
+                </div>
+                <div className="text-[11px] font-mono tracking-[0.18em] uppercase text-slate-400">
+                  From Logos · 12-Lead ECG Workstation
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Bottom Progress Bar */}
+        <div className="mt-4 w-56 h-1 rounded-full bg-[#1E2230] overflow-hidden">
+          <motion.div
+            className="h-full bg-[#10B981]"
+            initial={{ width: '0%' }}
+            animate={{ width: '100%' }}
+            transition={{ duration: durationMs / 1000, ease: 'linear' }}
+          />
+        </div>
       </div>
     </motion.div>
   );
 };
+
+export default SplashScreen;
