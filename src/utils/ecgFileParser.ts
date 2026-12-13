@@ -64,19 +64,6 @@ function normalizeLeadName(raw: string | null | undefined): LeadName | null {
   return LEAD_MAP[stripped] ?? null;
 }
 
-function decodeBase64Int16(b64: string): Float32Array {
-  const clean = b64.replace(/\s+/g, '');
-  const binary = atob(clean);
-  const len = binary.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
-  const view = new DataView(bytes.buffer);
-  const count = Math.floor(len / 2);
-  const out = new Float32Array(count);
-  for (let i = 0; i < count; i++) out[i] = view.getInt16(i * 2, true);
-  return out;
-}
-
 function parseNumericTokens(text: string): Float32Array {
   const tokens = text.trim().split(/[\s,;]+/);
   const nums: number[] = [];
@@ -85,6 +72,29 @@ function parseNumericTokens(text: string): Float32Array {
     if (Number.isFinite(n)) nums.push(n);
   }
   return Float32Array.from(nums);
+}
+
+function decodeBase64OrNumericWaveform(rawText: string): Float32Array {
+  const trimmed = rawText.trim();
+  if (/[\s,;-]/.test(trimmed)) {
+    const numeric = parseNumericTokens(trimmed);
+    if (numeric.length > 10) return numeric;
+  }
+
+  try {
+    const clean = trimmed.replace(/\s+/g, '');
+    const binary = atob(clean);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+    const view = new DataView(bytes.buffer);
+    const count = Math.floor(len / 2);
+    const out = new Float32Array(count);
+    for (let i = 0; i < count; i++) out[i] = view.getInt16(i * 2, true);
+    return out;
+  } catch {
+    return parseNumericTokens(trimmed);
+  }
 }
 
 function normalizeToMillivolts(raw: Float32Array, scaleToMv?: number): Float32Array {
@@ -298,10 +308,6 @@ function buildFindingsOnlyTelemetry(meta: ReportMetadataHints): ClinicalTelemetr
   };
 }
 
-/**
- * Pure signal-based telemetry analyzer (independent of patient history).
- * Used for both uploaded ECG files and live USB/Serial ECG device buffers.
- */
 export function analyzeWaveformForTelemetry(
   leads: Partial<Record<LeadName, Float32Array>>,
   primaryLead: LeadName,
@@ -535,8 +541,8 @@ function parseXmlEcg(xmlText: string): {
 
     for (const block of getElementsByLocalName(preferred, 'LeadData')) {
       const id = normalizeLeadName(firstTextByLocalName(block, 'LeadID'));
-      const b64 = firstTextByLocalName(block, 'WaveFormData');
-      if (!id || !b64) continue;
+      const wfData = firstTextByLocalName(block, 'WaveFormData');
+      if (!id || !wfData) continue;
 
       const uPerBit = Number(firstTextByLocalName(block, 'LeadAmplitudeUnitsPerBit') ?? '4.88');
       const unitStr = firstTextByLocalName(block, 'LeadAmplitudeUnits') ?? 'MICROVOLTS';
@@ -544,7 +550,7 @@ function parseXmlEcg(xmlText: string): {
         (Number.isFinite(uPerBit) && uPerBit > 0 ? uPerBit : 4.88) *
         unitToMvMultiplier(unitStr);
 
-      const raw = decodeBase64Int16(b64);
+      const raw = decodeBase64OrNumericWaveform(wfData);
       if (raw.length > 10) leads[id] = normalizeToMillivolts(raw, scaleToMv);
     }
 
@@ -585,7 +591,7 @@ function parseXmlEcg(xmlText: string): {
           ? scaleVal * unitToMvMultiplier(scaleUnit)
           : undefined;
 
-      const raw = parseNumericTokens(digitsEl.textContent);
+      const raw = decodeBase64OrNumericWaveform(digitsEl.textContent);
       if (raw.length > 10) leads[leadName] = normalizeToMillivolts(raw, scaleToMv);
     }
 
@@ -666,7 +672,7 @@ function parseXmlEcg(xmlText: string): {
       if (leadName) break;
     }
 
-    const raw = parseNumericTokens(text);
+    const raw = decodeBase64OrNumericWaveform(text);
     if (raw.length >= 50) {
       const resolvedLead =
         leadName ?? CANONICAL_LEAD_ORDER[fallbackIndex % CANONICAL_LEAD_ORDER.length];
@@ -680,7 +686,7 @@ function parseXmlEcg(xmlText: string): {
     return { format: 'generic-xml', hasWaveformData: true, samplingRateHz, leads, meta };
   }
 
-  // 5) Findings-only XML report (has clinical statements or intervals, no waveform samples)
+  // 5) Findings-only XML report
   if (meta.diagnoses.length > 0 || meta.hr || meta.qtc || meta.qrs) {
     return {
       format: 'findings-only',
@@ -837,7 +843,6 @@ export async function parseEcgFile(file: File): Promise<ParsedEcgRecording> {
       };
     }
 
-    // Findings-only JSON report
     const meta = extractPlainTextFindings(JSON.stringify(obj, null, 2));
     return {
       fileName: file.name,
@@ -854,7 +859,6 @@ export async function parseEcgFile(file: File): Promise<ParsedEcgRecording> {
     };
   }
 
-  // Try CSV numeric waveform first; fall back to findings-only text report
   try {
     const parsed = parseCsvEcg(text);
     const availableLeads = CANONICAL_LEAD_ORDER.filter((l) => Boolean(parsed.leads[l]?.length));
