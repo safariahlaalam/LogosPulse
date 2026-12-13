@@ -22,138 +22,41 @@ export type BiologicalSex = 'Male' | 'Female';
 export type PaperSpeed = 12.5 | 25 | 50; // mm/s
 export type GainCalibration = 5 | 10 | 20; // mm/mV
 
-export type AcutePresentation =
-  | 'Asymptomatic'
-  | 'Chest Pain / ACS'
-  | 'Dyspnea'
-  | 'Palpitations'
-  | 'Syncope'
-  | 'Presyncope'
-  | 'Dizziness'
-  | 'Cardiac Arrest';
+export type OntologyDomain =
+  | 'presentation'
+  | 'cardiovascular'
+  | 'arrhythmia'
+  | 'medication'
+  | 'cied'
+  | 'surgical'
+  | 'electrolyte'
+  | 'systemic'
+  | 'family';
 
-export type StructuralHeartDisease =
-  | 'CAD'
-  | 'Prior MI'
-  | 'Heart Failure (HFrEF)'
-  | 'Heart Failure (HFpEF)'
-  | 'HCM'
-  | 'DCM'
-  | 'ARVC'
-  | 'Valvular Heart Disease'
-  | 'Congenital Heart Disease';
-
-export type ArrhythmiaConductionHistory =
-  | 'AFib / AFlutter'
-  | 'SVT'
-  | 'VT / VF'
-  | 'AV Block (1st/2nd/3rd)'
-  | 'Bundle Branch Block (LBBB/RBBB)'
-  | 'WPW / Pre-excitation'
-  | 'Sick Sinus Syndrome';
-
-export type InflammatoryVascularCondition =
-  | 'Pericarditis'
-  | 'Myocarditis'
-  | 'Pulmonary Embolism'
-  | 'Pulmonary Hypertension'
-  | 'Aortic Dissection'
-  | 'Hypertension';
-
-export type InheritedChannelopathy =
-  | 'Long QT Syndrome'
-  | 'Short QT Syndrome'
-  | 'Brugada Syndrome'
-  | 'CPVT';
-
-export type MedicationClassItem =
-  // Antiarrhythmics (Classes I-IV)
-  | 'Amiodarone'
-  | 'Flecainide'
-  | 'Sotalol'
-  | 'Procainamide'
-  | 'Lidocaine'
-  | 'Dofetilide / Ibutilide'
-  // Rate / AV Nodal Agents
-  | 'Beta-blockers'
-  | 'Diltiazem / Verapamil (Non-DHP CCB)'
-  | 'Digoxin'
-  | 'Ivabradine'
-  // QT-Prolonging Agents
-  | 'Macrolides'
-  | 'Fluoroquinolones'
-  | 'Azole Antifungals'
-  | 'Antipsychotics'
-  | 'TCAs'
-  | 'SSRIs'
-  | 'Ondansetron'
-  | 'Methadone'
-  // Electrolyte-Altering & Vasoactive
-  | 'Loop / Thiazide Diuretics'
-  | 'K+-Sparing Diuretics'
-  | 'ACEi / ARBs'
-  | 'Sympathomimetics / Pressors'
-  | 'Lithium'
-  | 'Anthracyclines / Chemo';
-
-export interface CustomMedicationEntry {
+export interface ClinicalOntologyItem {
   id: string;
-  name: string;
-  dosage: string;
+  label: string;
+  domain: OntologyDomain;
+  category: string;
+  ecgEffect: string;
+  aliases: string[];
+  defaultDoseHint?: string;
 }
 
-export type CiedDeviceType =
-  | 'None'
-  | 'Pacemaker (Single-Chamber)'
-  | 'Pacemaker (Dual-Chamber)'
-  | 'Pacemaker (Leadless)'
-  | 'ICD'
-  | 'CRT-P'
-  | 'CRT-D'
-  | 'Implantable Loop Recorder (ILR)';
+export interface ContextEntryItem {
+  id: string;
+  label: string;
+  category?: string;
+  ecgEffect?: string;
+  qualifier?: string; // Dosage, severity, pacing mode, or timing
+}
 
 export interface CiedContext {
-  deviceType: CiedDeviceType;
-  pacingMode: string; // e.g., DDD, VVI, AAI, Unknown
+  deviceType: string;
+  pacingMode: string;
   pacingDependent: 'Yes' | 'No' | 'Unknown';
   recentInterrogationOrShocks: string;
 }
-
-export type CardiacSurgicalHistory =
-  | 'Valve Repair / Replacement (Mechanical)'
-  | 'Valve Repair / Replacement (Bioprosthetic)'
-  | 'TAVR / SAVR'
-  | 'CABG'
-  | 'PCI / Coronary Stents'
-  | 'Catheter Ablation'
-  | 'MAZE Procedure'
-  | 'Congenital Heart Surgery'
-  | 'Heart Transplant'
-  | 'Pericardiectomy';
-
-export type FamilyHistoryFactor =
-  | 'Sudden Unexplained Cardiac Death (<50y)'
-  | 'Inherited Long QT Syndrome'
-  | 'Inherited Brugada Syndrome'
-  | 'Familial HCM'
-  | 'Familial ARVC'
-  | 'Premature CAD';
-
-export type ElectrolyteAbnormality =
-  | 'Hypokalemia'
-  | 'Hyperkalemia'
-  | 'Hypocalcemia'
-  | 'Hypercalcemia'
-  | 'Hypomagnesemia';
-
-export type SystemicComorbidity =
-  | 'CKD / Dialysis'
-  | 'Hypothyroidism'
-  | 'Hyperthyroidism'
-  | 'COPD'
-  | 'Hypothermia'
-  | 'CNS Event / Intracranial Hemorrhage'
-  | 'Severe Anemia';
 
 export interface PatientContext {
   // Demographics & Baseline
@@ -163,29 +66,16 @@ export interface PatientContext {
   baselineEcgNotes: string;
   baselineQtcMs: number | null;
 
-  // Clinical Presentation & Cardiovascular History
-  acutePresentations: AcutePresentation[];
-  structuralHeartDisease: StructuralHeartDisease[];
-  arrhythmiaHistory: ArrhythmiaConductionHistory[];
-  inflammatoryVascular: InflammatoryVascularCondition[];
-  channelopathies: InheritedChannelopathy[];
-
-  // Medications
-  medications: MedicationClassItem[];
-  customMedications: CustomMedicationEntry[];
-
-  // CIEDs
+  // Comprehensive ECG-Influencing Clinical Domains (Autotyped + Quick-Select)
+  acutePresentations: ContextEntryItem[];
+  cardiovascularDiseases: ContextEntryItem[];
+  arrhythmiasAndConduction: ContextEntryItem[];
+  activeMedications: ContextEntryItem[];
   cied: CiedContext;
-
-  // Surgical & Interventional History
-  surgicalHistory: CardiacSurgicalHistory[];
-
-  // Family History
-  familyHistory: FamilyHistoryFactor[];
-
-  // Additional ECG-Modulating Factors
-  electrolyteAbnormalities: ElectrolyteAbnormality[];
-  systemicComorbidities: SystemicComorbidity[];
+  surgicalHistory: ContextEntryItem[];
+  electrolyteAndMetabolic: ContextEntryItem[];
+  systemicAndPhysiologic: ContextEntryItem[];
+  familyHistory: ContextEntryItem[];
 
   // Acquisition Calibration
   paperSpeed: PaperSpeed;
@@ -205,7 +95,14 @@ export interface ClinicalTelemetry {
 }
 
 export interface EcgAgentFinding {
-  category: 'Medication' | 'CIED' | 'Electrolyte' | 'History' | 'Presentation' | 'Baseline';
+  category:
+    | 'Medication'
+    | 'CIED'
+    | 'Electrolyte'
+    | 'History'
+    | 'Presentation'
+    | 'Systemic'
+    | 'Baseline';
   severity: ClinicalSeverity;
   title: string;
   detail: string;
@@ -223,15 +120,54 @@ export interface SystematicEcgBreakdown {
   qtcInterval: string;
 }
 
+export interface DifferentialItem {
+  condition: string;
+  probabilityNote: string;
+  supportingFeatures: string;
+  distinguishingTest: string;
+}
+
+export interface CategorizedDifferentials {
+  mostLikely: DifferentialItem[];
+  mustNotMiss: DifferentialItem[];
+  lessLikely: DifferentialItem[];
+}
+
+export interface MedicationProtocolItem {
+  drugOrAgent: string;
+  regimenAndDosage: string;
+  guidelineSource: string;
+  cautions: string;
+}
+
+export interface TreatmentRecommendations {
+  pharmacotherapy: MedicationProtocolItem[];
+  interventionalOrSurgical: string[];
+  lifestyleAndMonitoring: string[];
+  protocolStandardsCited: string[];
+}
+
+export interface RagEvidenceSource {
+  id: string;
+  sourceType: 'ecg-case' | 'cardiology-text' | 'clinical-guideline';
+  title: string;
+  citation: string;
+  similarityScore: number;
+  snippet: string;
+}
+
 export interface EcgAgentReport {
   generatedAtIso: string;
-  source: 'backend-ai' | 'local-clinical-fallback';
+  source: 'rag-online-ai' | 'rag-offline-engine';
+  ragCasesIndexedLabel: string;
   overallSeverity: ClinicalSeverity;
   primaryImpression: string;
+  diagnosticConfidence: 'High' | 'Moderate — Multi-Differential' | 'Uncertain — Broad DDx';
   systematic: SystematicEcgBreakdown;
   contextCrossReferences: EcgAgentFinding[];
-  differentials: string[];
+  categorizedDifferentials: CategorizedDifferentials;
+  treatmentRecommendations: TreatmentRecommendations;
   redFlags: string[];
-  recommendedActions: string[];
+  ragEvidence: RagEvidenceSource[];
   disclaimer: string;
 }
