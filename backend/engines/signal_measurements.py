@@ -17,7 +17,7 @@ def _bandpass_ecg(signal: np.ndarray, fs: int) -> np.ndarray:
 def _analyze_rhythm_from_lead(
     samples: List[float], fs: int
 ) -> Optional[Tuple[int, float, float, float]]:
-    if len(samples) < fs * 2:
+    if len(samples) < max(32, fs * 2):
         return None
     arr = np.asarray(samples, dtype=np.float64)
     filtered = _bandpass_ecg(arr, fs)
@@ -48,7 +48,9 @@ def _analyze_rhythm_from_lead(
     return hr, rr_cv, pnn50, rr_ratio
 
 
-def _compute_frontal_axis_deg(leads: Optional[Dict[str, List[float]]]) -> Optional[int]:
+def _compute_frontal_axis_deg(
+    leads: Optional[Dict[str, List[float]]]
+) -> Optional[int]:
     if not leads or "I" not in leads or "aVF" not in leads:
         return None
     lead_i = np.asarray(leads["I"], dtype=np.float64)
@@ -74,7 +76,12 @@ def compute_ecg_measurements(
     algorithm = "Telemetry-Validated Bazett/Fridericia"
 
     if leads:
-        ref_lead = leads.get("II") or leads.get("V1") or leads.get("I") or next(iter(leads.values()), [])
+        ref_lead = (
+            leads.get("II")
+            or leads.get("V1")
+            or leads.get("I")
+            or next(iter(leads.values()), [])
+        )
         analyzed = _analyze_rhythm_from_lead(ref_lead, sampling_rate_hz)
         if analyzed is not None:
             hr, rr_cv, pnn50, rr_ratio = analyzed
@@ -110,6 +117,6 @@ def compute_ecg_measurements(
         "rrMaxMinRatio": round(rr_ratio, 2),
         "qrsAxisDegrees": axis_deg,
         "qrsAxisInterpretation": axis_interpretation,
-        "samplingRateHz": samplingRateHz,
+        "samplingRateHz": sampling_rate_hz,
         "algorithm": algorithm,
     }
