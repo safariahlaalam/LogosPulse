@@ -5,6 +5,7 @@ import {
   BookOpen,
   BrainCircuit,
   Check,
+  Cloud,
   Copy,
   Database,
   HeartHandshake,
@@ -31,6 +32,7 @@ import {
   runEcgInterpretationAgent,
   saveAiProviderConfig,
 } from '../lib/ecgAgent';
+import { getComputeEndpoint, saveCloudEndpoint } from '../lib/runtime';
 
 interface EcgAgentPanelProps {
   isOpen: boolean;
@@ -39,6 +41,19 @@ interface EcgAgentPanelProps {
   telemetry: ClinicalTelemetry;
   sourceLabel: string;
 }
+
+type FreeCloudPreset =
+  | 'gemini-free'
+  | 'gemini-4'
+  | 'groq-free'
+  | 'openrouter-free';
+
+const PRESET_LABELS: Record<FreeCloudPreset, string> = {
+  'gemini-free': 'Gemini Free',
+  'gemini-4': 'Gemini 4',
+  'groq-free': 'Groq Free',
+  'openrouter-free': 'OpenRouter',
+};
 
 export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
   isOpen,
@@ -51,6 +66,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [cloudUrl, setCloudUrl] = useState<string>(() => getComputeEndpoint());
   const [aiConfig, setAiConfig] = useState<AiProviderConfig>(() =>
     loadAiProviderConfig()
   );
@@ -75,8 +91,9 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, patientContext, telemetry, sourceLabel]);
 
-  const handleSaveAiConfig = (e: React.FormEvent) => {
+  const handleSaveCloudConfig = (e: React.FormEvent) => {
     e.preventDefault();
+    saveCloudEndpoint(cloudUrl);
     saveAiProviderConfig(aiConfig);
     setSettingsOpen(false);
     void runAnalysis();
@@ -92,35 +109,34 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
     void runAnalysis();
   };
 
-  const applyPreset = (preset: 'openai' | 'openrouter' | 'gemini' | 'ollama') => {
-    if (preset === 'openai') {
+  const applyPreset = (preset: FreeCloudPreset) => {
+    if (preset === 'gemini-free') {
       setAiConfig({
         ...aiConfig,
-        mode: 'direct-llm',
-        baseUrl: 'https://api.openai.com/v1',
-        model: 'gpt-4o-mini',
-      });
-    } else if (preset === 'openrouter') {
-      setAiConfig({
-        ...aiConfig,
-        mode: 'direct-llm',
-        baseUrl: 'https://openrouter.ai/api/v1',
-        model: 'google/gemini-2.5-pro',
-      });
-    } else if (preset === 'gemini') {
-      setAiConfig({
-        ...aiConfig,
-        mode: 'direct-llm',
+        mode: 'auto',
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.8-flash',
+      });
+    } else if (preset === 'gemini-4') {
+      setAiConfig({
+        ...aiConfig,
+        mode: 'auto',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+        model: 'gemini-4-hydrogen',
+      });
+    } else if (preset === 'groq-free') {
+      setAiConfig({
+        ...aiConfig,
+        mode: 'auto',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        model: 'openai/gpt-oss-120b',
       });
     } else {
       setAiConfig({
         ...aiConfig,
-        mode: 'direct-llm',
-        baseUrl: 'http://127.0.0.1:11434/v1',
-        apiKey: 'ollama',
-        model: 'llama3.1',
+        mode: 'auto',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        model: 'nvidia/nemotron-3.5-super-vl:free',
       });
     }
   };
@@ -149,6 +165,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
 
   const isOffline =
     aiConfig.mode === 'offline-rag' || report?.source === 'rag-offline-engine';
+  const hasCloudConnection = Boolean(cloudUrl.trim() || aiConfig.apiKey.trim());
 
   return (
     <AnimatePresence initial={false}>
@@ -168,10 +185,11 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                 <BrainCircuit className="w-4 h-4 text-emerald-400 shrink-0" />
                 <div className="min-w-0">
                   <h2 className="text-xs font-semibold tracking-wider uppercase text-alabaster leading-none">
-                    LogosPulse RAG ECG Agent
+                    LogosPulse Cloud ECG Agent
                   </h2>
                   <p className="text-[10px] font-mono-tabular text-slate-400 mt-0.5 truncate">
-                    {report?.ragCasesIndexedLabel ?? 'Initializing clinical RAG index...'}
+                    {report?.ragCasesIndexedLabel ??
+                      'Connecting to cloud PubMed + Guideline RAG...'}
                   </p>
                 </div>
               </div>
@@ -182,8 +200,8 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                   onClick={toggleOfflineMode}
                   title={
                     isOffline
-                      ? 'Offline RAG Mode Active (Click to allow Online AI)'
-                      : 'Online RAG + AI Mode (Click to force Offline Mode)'
+                      ? 'Fallback Offline Mode Active (Click to enable Cloud AI)'
+                      : 'Cloud Free-Tier AI Mode Active (Click to pause Cloud calls)'
                   }
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-mono-tabular transition-colors ${
                     isOffline
@@ -194,12 +212,12 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                   {isOffline ? (
                     <>
                       <WifiOff className="w-3 h-3" />
-                      Offline
+                      Fallback
                     </>
                   ) : (
                     <>
                       <Wifi className="w-3 h-3" />
-                      Online
+                      Cloud
                     </>
                   )}
                 </button>
@@ -207,9 +225,9 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setSettingsOpen((prev) => !prev)}
-                  title="Configure AI API Endpoint"
+                  title="Configure Free-Tier Cloud AI & Render API"
                   className={`p-1.5 rounded-md transition-colors ${
-                    settingsOpen || aiConfig.apiKey
+                    settingsOpen || hasCloudConnection
                       ? 'text-emerald-400 bg-emerald-500/10'
                       : 'text-slate-400 hover:text-alabaster hover:bg-obsidian-elevated'
                   }`}
@@ -232,10 +250,12 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                   type="button"
                   onClick={() => void runAnalysis()}
                   disabled={isLoading}
-                  title="Re-run RAG + ECG Analysis"
+                  title="Re-run Cloud ECG & RAG Analysis"
                   className="p-1.5 rounded-md text-slate-400 hover:text-alabaster hover:bg-obsidian-elevated transition-colors"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`}
+                  />
                 </button>
                 <button
                   type="button"
@@ -248,42 +268,67 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
               </div>
             </div>
 
-            {/* Collapsible AI API Connection Settings */}
+            {/* Collapsible Free-Tier Cloud Settings */}
             {settingsOpen && (
               <form
-                onSubmit={handleSaveAiConfig}
+                onSubmit={handleSaveCloudConfig}
                 className="p-3.5 border-b border-obsidian-border bg-obsidian-bg/95 space-y-2.5"
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
                     <KeyRound className="w-3.5 h-3.5" />
-                    Link AI API (OpenAI / Gemini / Ollama)
+                    Free-Tier Cloud API Setup
                   </span>
-                  <div className="flex gap-1">
-                    {(['openai', 'gemini', 'openrouter', 'ollama'] as const).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => applyPreset(p)}
-                        className="px-1.5 py-0.5 rounded bg-obsidian-card border border-obsidian-border text-[9px] font-mono-tabular uppercase text-slate-300 hover:border-emerald-500/40"
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
                 </div>
 
+                {/* Free Cloud Presets */}
+                <div className="grid grid-cols-4 gap-1">
+                  {(
+                    [
+                      'gemini-free',
+                      'gemini-4',
+                      'groq-free',
+                      'openrouter-free',
+                    ] as const
+                  ).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => applyPreset(preset)}
+                      className="px-1.5 py-1 rounded bg-obsidian-card border border-obsidian-border text-[9px] font-mono-tabular uppercase text-slate-300 hover:border-emerald-500/50 hover:text-emerald-300 transition-colors"
+                    >
+                      {PRESET_LABELS[preset]}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Render Cloud FastAPI Backend URL */}
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-0.5">
-                    API Base URL
+                  <label className="flex items-center gap-1 text-[10px] text-slate-400 mb-0.5">
+                    <Cloud className="w-3 h-3 text-emerald-400" />
+                    Cloud Diagnostic API URL (Render Free Tier)
                   </label>
                   <input
-                    type="text"
+                    type="url"
+                    value={cloudUrl}
+                    onChange={(e) => setCloudUrl(e.target.value)}
+                    placeholder="https://logospulse-cloud-api.onrender.com"
+                    className="w-full bg-obsidian-card border border-obsidian-border rounded-md px-2.5 py-1 text-[11px] font-mono-tabular text-alabaster focus:outline-none focus:border-emerald-500/60"
+                  />
+                </div>
+
+                {/* OpenAI-Compatible Cloud LLM Base URL */}
+                <div>
+                  <label className="block text-[10px] text-slate-400 mb-0.5">
+                    Cloud AI Base URL (OpenAI-Compatible)
+                  </label>
+                  <input
+                    type="url"
                     value={aiConfig.baseUrl}
                     onChange={(e) =>
                       setAiConfig({ ...aiConfig, baseUrl: e.target.value })
                     }
-                    placeholder="https://api.openai.com/v1"
+                    placeholder="https://generativelanguage.googleapis.com/v1beta/openai"
                     className="w-full bg-obsidian-card border border-obsidian-border rounded-md px-2.5 py-1 text-[11px] font-mono-tabular text-alabaster focus:outline-none focus:border-emerald-500/60"
                   />
                 </div>
@@ -291,7 +336,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[10px] text-slate-400 mb-0.5">
-                      API Key
+                      Free API Key (Optional if set on Render)
                     </label>
                     <input
                       type="password"
@@ -299,13 +344,13 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                       onChange={(e) =>
                         setAiConfig({ ...aiConfig, apiKey: e.target.value })
                       }
-                      placeholder="sk-... or AIza..."
+                      placeholder="AIza... / gsk_... / sk-or-..."
                       className="w-full bg-obsidian-card border border-obsidian-border rounded-md px-2.5 py-1 text-[11px] font-mono-tabular text-alabaster focus:outline-none focus:border-emerald-500/60"
                     />
                   </div>
                   <div>
                     <label className="block text-[10px] text-slate-400 mb-0.5">
-                      Model
+                      Free Model ID
                     </label>
                     <input
                       type="text"
@@ -313,7 +358,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                       onChange={(e) =>
                         setAiConfig({ ...aiConfig, model: e.target.value })
                       }
-                      placeholder="gpt-4o-mini"
+                      placeholder="gemini-3.8-flash"
                       className="w-full bg-obsidian-card border border-obsidian-border rounded-md px-2.5 py-1 text-[11px] font-mono-tabular text-alabaster focus:outline-none focus:border-emerald-500/60"
                     />
                   </div>
@@ -321,7 +366,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
 
                 <div className="flex items-center justify-between pt-1">
                   <span className="text-[10px] text-slate-500">
-                    Stored locally in browser/desktop storage
+                    100% Cloud · Free-tier endpoints only
                   </span>
                   <div className="flex items-center gap-2">
                     <button
@@ -335,7 +380,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                       type="submit"
                       className="px-3 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-[#090A0F] text-[11px] font-semibold transition-colors"
                     >
-                      Save &amp; Run RAG AI
+                      Save &amp; Run Cloud AI
                     </button>
                   </div>
                 </div>
@@ -345,8 +390,13 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
             {/* Main Scrollable Report Body */}
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               {!report ? (
-                <div className="text-xs text-slate-400 py-8 text-center">
-                  Retrieving clinical RAG cases &amp; analyzing 12-lead telemetry...
+                <div className="text-xs text-slate-400 py-8 text-center space-y-1.5">
+                  <div>
+                    Running cloud signal measurements, PubMed RAG &amp; clinical reasoning...
+                  </div>
+                  <div className="text-[10px] font-mono-tabular text-slate-500">
+                    First free-tier cloud request may take ~30s while Render wakes up.
+                  </div>
                 </div>
               ) : (
                 <>
@@ -371,8 +421,8 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                       <span>Confidence: {report.diagnosticConfidence}</span>
                       <span>
                         {report.source === 'rag-online-ai'
-                          ? `Live AI · ${aiConfig.model}`
-                          : 'Offline RAG Engine'}
+                          ? `Cloud AI · ${aiConfig.model}`
+                          : 'Guideline Fallback Engine'}
                       </span>
                     </div>
                   </div>
@@ -572,12 +622,13 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* 7. Retrieved RAG Evidence (ECG Cases & Cardiology Texts) */}
+                  {/* 7. Retrieved PubMed & Guideline RAG Evidence */}
                   {report.ragEvidence.length > 0 && (
                     <div className="space-y-2">
                       <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                         <Database className="w-3 h-3 text-emerald-400" />
-                        Retrieved RAG Evidence ({report.ragEvidence.length})
+                        Retrieved PubMed &amp; Guideline Evidence (
+                        {report.ragEvidence.length})
                       </div>
                       {report.ragEvidence.map((src) => (
                         <div
