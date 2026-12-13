@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Activity,
   AlertOctagon,
   BookOpen,
   BrainCircuit,
   Check,
   Cloud,
+  CloudAlert,
   Copy,
   Database,
   HeartHandshake,
@@ -15,8 +17,6 @@ import {
   Scissors,
   Settings2,
   ShieldAlert,
-  Wifi,
-  WifiOff,
   X,
 } from 'lucide-react';
 import {
@@ -99,42 +99,28 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
     void runAnalysis();
   };
 
-  const toggleOfflineMode = () => {
-    const next: AiProviderConfig = {
-      ...aiConfig,
-      mode: aiConfig.mode === 'offline-rag' ? 'auto' : 'offline-rag',
-    };
-    setAiConfig(next);
-    saveAiProviderConfig(next);
-    void runAnalysis();
-  };
-
   const applyPreset = (preset: FreeCloudPreset) => {
     if (preset === 'gemini-free') {
       setAiConfig({
         ...aiConfig,
-        mode: 'auto',
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
         model: 'gemini-3.8-flash',
       });
     } else if (preset === 'gemini-4') {
       setAiConfig({
         ...aiConfig,
-        mode: 'auto',
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
         model: 'gemini-4-hydrogen',
       });
     } else if (preset === 'groq-free') {
       setAiConfig({
         ...aiConfig,
-        mode: 'auto',
         baseUrl: 'https://api.groq.com/openai/v1',
         model: 'openai/gpt-oss-120b',
       });
     } else {
       setAiConfig({
         ...aiConfig,
-        mode: 'auto',
         baseUrl: 'https://openrouter.ai/api/v1',
         model: 'nvidia/nemotron-3.5-super-vl:free',
       });
@@ -163,9 +149,9 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
     critical: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
   };
 
-  const isOffline =
-    aiConfig.mode === 'offline-rag' || report?.source === 'rag-offline-engine';
-  const hasCloudConnection = Boolean(cloudUrl.trim() || aiConfig.apiKey.trim());
+  const isCloudConnected =
+    report?.source === 'cloud-backend' || report?.source === 'cloud-direct-ai';
+  const hasCloudConfig = Boolean(cloudUrl.trim() || aiConfig.apiKey.trim());
 
   return (
     <AnimatePresence initial={false}>
@@ -189,45 +175,43 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                   </h2>
                   <p className="text-[10px] font-mono-tabular text-slate-400 mt-0.5 truncate">
                     {report?.ragCasesIndexedLabel ??
-                      'Connecting to cloud PubMed + Guideline RAG...'}
+                      'Connecting to Cloud PubMed + Guideline RAG...'}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={toggleOfflineMode}
+                <span
                   title={
-                    isOffline
-                      ? 'Fallback Offline Mode Active (Click to enable Cloud AI)'
-                      : 'Cloud Free-Tier AI Mode Active (Click to pause Cloud calls)'
+                    isCloudConnected
+                      ? 'Connected to Free-Tier Cloud AI Pipeline'
+                      : 'Cloud endpoint unreachable — check Cloud Settings'
                   }
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-mono-tabular transition-colors ${
-                    isOffline
-                      ? 'bg-amber-500/12 border-amber-500/35 text-amber-300'
-                      : 'bg-emerald-500/12 border-emerald-500/35 text-emerald-300'
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-mono-tabular ${
+                    isCloudConnected
+                      ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-300'
+                      : 'bg-amber-500/12 border-amber-500/35 text-amber-300'
                   }`}
                 >
-                  {isOffline ? (
+                  {isCloudConnected ? (
                     <>
-                      <WifiOff className="w-3 h-3" />
-                      Fallback
+                      <Cloud className="w-3 h-3" />
+                      Cloud
                     </>
                   ) : (
                     <>
-                      <Wifi className="w-3 h-3" />
-                      Cloud
+                      <CloudAlert className="w-3 h-3" />
+                      Setup
                     </>
                   )}
-                </button>
+                </span>
 
                 <button
                   type="button"
                   onClick={() => setSettingsOpen((prev) => !prev)}
                   title="Configure Free-Tier Cloud AI & Render API"
                   className={`p-1.5 rounded-md transition-colors ${
-                    settingsOpen || hasCloudConnection
+                    settingsOpen || hasCloudConfig
                       ? 'text-emerald-400 bg-emerald-500/10'
                       : 'text-slate-400 hover:text-alabaster hover:bg-obsidian-elevated'
                   }`}
@@ -237,7 +221,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyPayload}
-                  title="Copy Structured RAG + Context JSON Payload"
+                  title="Copy Structured Cloud RAG + Context JSON Payload"
                   className="p-1.5 rounded-md text-slate-400 hover:text-alabaster hover:bg-obsidian-elevated transition-colors"
                 >
                   {copiedPrompt ? (
@@ -366,7 +350,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
 
                 <div className="flex items-center justify-between pt-1">
                   <span className="text-[10px] text-slate-500">
-                    100% Cloud · Free-tier endpoints only
+                    100% Cloud · Free-tier APIs only
                   </span>
                   <div className="flex items-center gap-2">
                     <button
@@ -417,15 +401,45 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                     <p className="text-sm font-medium text-alabaster leading-snug">
                       {report.primaryImpression}
                     </p>
-                    <div className="flex items-center justify-between text-[10px] font-mono-tabular text-slate-400 pt-1 border-t border-obsidian-border/60">
-                      <span>Confidence: {report.diagnosticConfidence}</span>
-                      <span>
-                        {report.source === 'rag-online-ai'
-                          ? `Cloud AI · ${aiConfig.model}`
-                          : 'Guideline Fallback Engine'}
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400 pt-1 border-t border-obsidian-border/60">
+                      <span className="shrink-0">
+                        Confidence: {report.diagnosticConfidence}
+                      </span>
+                      <span className="truncate text-right text-emerald-400/90">
+                        {report.reasoningEngine}
                       </span>
                     </div>
                   </div>
+
+                  {/* 1b. Cloud Signal Classifier Probabilities */}
+                  {report.signalPredictions && report.signalPredictions.length > 0 && (
+                    <div className="rounded-xl bg-obsidian-bg border border-obsidian-border p-3 space-y-2">
+                      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        <Activity className="w-3 h-3 text-emerald-400" />
+                        Layer 1 — Cloud Signal Classifier
+                      </div>
+                      <div className="space-y-1.5">
+                        {report.signalPredictions.slice(0, 4).map((pred, idx) => (
+                          <div key={idx} className="space-y-0.5">
+                            <div className="flex justify-between text-[11px]">
+                              <span className="text-slate-200">{pred.label}</span>
+                              <span className="font-mono-tabular text-emerald-300">
+                                {Math.round(pred.probability * 100)}%
+                              </span>
+                            </div>
+                            <div className="h-1 w-full rounded-full bg-obsidian-card overflow-hidden">
+                              <div
+                                className="h-full bg-emerald-500/80 rounded-full"
+                                style={{
+                                  width: `${Math.min(100, Math.round(pred.probability * 100))}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* 2. Red Flags */}
                   {report.redFlags.length > 0 && (
@@ -465,13 +479,12 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                     />
                   </div>
 
-                  {/* 4. Latest FDA-Approved & Global Protocol Treatment Recommendations */}
+                  {/* 4. Treatment Recommendations */}
                   <div className="space-y-2.5">
                     <h3 className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       Treatment Recommendations (FDA / ACC-AHA / ESC)
                     </h3>
 
-                    {/* Pharmacotherapy */}
                     {report.treatmentRecommendations.pharmacotherapy.length > 0 && (
                       <div className="rounded-xl bg-obsidian-bg border border-obsidian-border p-3 space-y-2.5">
                         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300 uppercase tracking-wider">
@@ -504,7 +517,6 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                       </div>
                     )}
 
-                    {/* Interventional / Surgical */}
                     {report.treatmentRecommendations.interventionalOrSurgical.length >
                       0 && (
                       <div className="rounded-xl bg-obsidian-bg border border-obsidian-border p-3 space-y-1.5">
@@ -522,7 +534,6 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                       </div>
                     )}
 
-                    {/* Lifestyle & Monitoring */}
                     {report.treatmentRecommendations.lifestyleAndMonitoring.length >
                       0 && (
                       <div className="rounded-xl bg-obsidian-bg border border-obsidian-border p-3 space-y-1.5">
@@ -540,7 +551,6 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                       </div>
                     )}
 
-                    {/* Cited Guidelines */}
                     {report.treatmentRecommendations.protocolStandardsCited.length >
                       0 && (
                       <div className="flex flex-wrap gap-1.5">
@@ -662,7 +672,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
               <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
               <p className="text-[10px] text-slate-400 leading-snug">
                 {report?.disclaimer ??
-                  'Clinical decision-support aid by LogosPulse (from Logos) — does not replace licensed clinician judgment.'}
+                  'Cloud clinical decision-support aid by LogosPulse (from Logos) — does not replace licensed clinician judgment.'}
               </p>
             </div>
           </div>
