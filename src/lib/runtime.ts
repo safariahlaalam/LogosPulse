@@ -1,6 +1,5 @@
 export const CLOUD_API_STORAGE_KEY = 'logospulse.cloudApiUrl.v1';
 
-// Direct cloud indicator — no local background subprocesses
 export const IS_DESKTOP = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 export function getComputeEndpoint(): string {
@@ -9,8 +8,8 @@ export function getComputeEndpoint(): string {
     if (saved) return saved.replace(/\/$/, '');
   }
   const envUrl = (import.meta.env.VITE_CLOUD_API_URL ?? '').trim();
-  // Fallback to production free-tier Render URL
-  return envUrl ? envUrl.replace(/\/$/, '') : 'https://logospulse-cloud-api.onrender.com';
+  // Empty string uses same-origin Vercel Python Functions (/api/...)
+  return envUrl ? envUrl.replace(/\/$/, '') : '';
 }
 
 export function saveCloudEndpoint(url: string): void {
