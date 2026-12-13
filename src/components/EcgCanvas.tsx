@@ -1,11 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Maximize2, Pause, Play, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  FileText,
+  Maximize2,
+  Pause,
+  Play,
+  RotateCcw,
+  Usb,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import {
   ClinicalSeverity,
   ClinicalTelemetry,
+  GainCalibration,
   LeadName,
+  PaperSpeed,
   ParsedEcgRecording,
-  PatientContext,
   ThemeMode,
   ViewMode,
 } from '../types/ecg';
@@ -14,14 +24,19 @@ import {
   sampleEcgVoltage,
   STANDARD_12_LEAD_LAYOUT,
 } from '../utils/ecgGenerator';
+import { DEFAULT_PATIENT_CONTEXT } from '../utils/patientContextSchema';
+import { LiveDeviceStreamState } from '../utils/liveEcgDevice';
 
 interface EcgCanvasProps {
   viewMode: ViewMode;
   selectedSingleLead: LeadName;
   onSelectSingleLead: (lead: LeadName) => void;
-  patientContext: PatientContext;
+  paperSpeed: PaperSpeed;
+  gain: GainCalibration;
   telemetry: ClinicalTelemetry;
   recording: ParsedEcgRecording | null;
+  liveDeviceStateRef: React.MutableRefObject<LiveDeviceStreamState | null>;
+  isDeviceConnected: boolean;
   theme: ThemeMode;
   isPlaying: boolean;
   onTogglePlay: () => void;
@@ -45,6 +60,19 @@ const SPRING_STIFFNESS = 190;
 const SPRING_DAMPING = 22;
 const FADE_BUCKETS = 16;
 const ERASE_GAP_PX = 24;
+
+// Neutral resting telemetry used strictly when idle (no file & no device connected)
+const STANDBY_NEUTRAL_TELEMETRY: ClinicalTelemetry = {
+  heartRateBpm: 72,
+  prIntervalMs: 160,
+  qrsDurationMs: 88,
+  qtIntervalMs: 380,
+  qtcBazettMs: 416,
+  samplingRateHz: 500,
+  severity: 'normal',
+  rhythmLabel: 'Standby Baseline',
+  clinicalNotes: [],
+};
 
 const TRACE_COLORS: Record<ThemeMode, Record<ClinicalSeverity, string>> = {
   dark: {
@@ -77,9 +105,12 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
   viewMode,
   selectedSingleLead,
   onSelectSingleLead,
-  patientContext,
+  paperSpeed,
+  gain,
   telemetry,
   recording,
+  liveDeviceStateRef,
+  isDeviceConnected,
   theme,
   isPlaying,
   onTogglePlay,
@@ -91,18 +122,22 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
   const propsRef = useRef({
     viewMode,
     selectedSingleLead,
-    patientContext,
+    paperSpeed,
+    gain,
     telemetry,
     recording,
+    isDeviceConnected,
     theme,
     isPlaying,
   });
   propsRef.current = {
     viewMode,
     selectedSingleLead,
-    patientContext,
+    paperSpeed,
+    gain,
     telemetry,
     recording,
+    isDeviceConnected,
     theme,
     isPlaying,
   };
@@ -131,7 +166,6 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
   const dragRef = useRef({ isDragging: false, lastX: 0, lastY: 0 });
   const [zoomPercent, setZoomPercent] = useState(100);
 
-  // Clear buffers and rewind time when recording, reset token, or viewMode changes
   useEffect(() => {
     sweepStateRef.current.simTimeSec = 0;
     sweepStateRef.current.cursorPx = 0;
@@ -140,7 +174,7 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
         buffersRef.current[lead].fill(Number.NaN);
       }
     }
-  }, [sweepResetToken, viewMode, recording]);
+  }, [sweepResetToken, viewMode, recording, isDeviceConnected]);
 
   const resetCamera = () => {
     cameraRef.current.targetZoom = 1;
@@ -203,10 +237,8 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
       const pad = 1200;
       const startX = -pad - ((-pad) % majorStep);
       const startY = -pad - ((-pad) % majorStep);
-
       const isDark = currentTheme === 'dark';
 
-      // 1mm minor lines
       ctx.beginPath();
       ctx.strokeStyle = isDark
         ? 'rgba(34, 40, 58, 0.45)'
@@ -222,7 +254,6 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
       }
       ctx.stroke();
 
-      // 5mm major lines
       ctx.beginPath();
       ctx.strokeStyle = isDark
         ? 'rgba(52, 62, 88, 0.65)'
@@ -269,7 +300,6 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
         ctx.strokeRect(x0, y0, cellW, cellH);
       }
 
-      // Calibration pulse
       const calX = x0 + 6;
       const calH = pxPerMv;
       ctx.strokeStyle = isDark
@@ -285,7 +315,6 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
       ctx.lineTo(calX + 12, baselineY);
       ctx.stroke();
 
-      // Lead label
       ctx.font = `600 ${isSingleLead ? 12 : 11}px "JetBrains Mono", monospace`;
       ctx.fillStyle = isDark ? '#94A3B8' : '#334155';
       ctx.fillText(lead, x0 + (isSingleLead ? 26 : 22), y0 + (isSingleLead ? 24 : 18));
@@ -293,7 +322,7 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
       if (!hasSignal) {
         ctx.font = '500 10px "Inter", sans-serif';
         ctx.fillStyle = isDark ? 'rgba(148,163,184,0.4)' : 'rgba(100,116,139,0.5)';
-        ctx.fillText('Not in file', x0 + cellW * 0.38, baselineY);
+        ctx.fillText('No lead channel', x0 + cellW * 0.34, baselineY);
         return;
       }
 
@@ -379,9 +408,11 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
       const {
         viewMode: mode,
         selectedSingleLead: activeLead,
-        patientContext: pCtx,
+        paperSpeed: speed,
+        gain: currentGain,
         telemetry: tel,
         recording: rec,
+        isDeviceConnected: deviceLive,
         theme: currentTheme,
         isPlaying: playing,
       } = propsRef.current;
@@ -404,10 +435,13 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
       ensureBufferSize(stripWidthForBuffer);
 
       const pxPerMm = mode === '1-lead' ? PX_PER_MM_BASE : PX_PER_MM_BASE * 0.72;
-      const pxPerMv = pCtx.gain * pxPerMm;
-      const sweepPxPerSec = pCtx.paperSpeed * pxPerMm;
+      const pxPerMv = currentGain * pxPerMm;
+      const sweepPxPerSec = speed * pxPerMm;
 
-      if (playing) {
+      const liveState = liveDeviceStateRef.current;
+      const leadsToWrite = mode === '1-lead' ? [activeLead] : ALL_LEADS;
+
+      if (playing && !(rec && !rec.hasWaveformData)) {
         const sweep = sweepStateRef.current;
         const stepCols = Math.max(1, Math.round(sweepPxPerSec * dt));
         const secPerCol = 1 / sweepPxPerSec;
@@ -416,39 +450,25 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
           sweep.simTimeSec += secPerCol;
           const idx = sweep.cursorPx;
 
-          if (rec) {
-            if (mode === '1-lead') {
-              buffersRef.current[activeLead][idx] = sampleRecordedLead(
-                rec.leads[activeLead],
+          for (const lead of leadsToWrite) {
+            if (deviceLive && liveState) {
+              const liveVal = liveState.latestSample[lead];
+              buffersRef.current[lead][idx] =
+                typeof liveVal === 'number' ? liveVal : Number.NaN;
+            } else if (rec && rec.hasWaveformData) {
+              buffersRef.current[lead][idx] = sampleRecordedLead(
+                rec.leads[lead],
                 sweep.simTimeSec,
                 rec.samplingRateHz
               );
             } else {
-              for (const lead of ALL_LEADS) {
-                buffersRef.current[lead][idx] = sampleRecordedLead(
-                  rec.leads[lead],
-                  sweep.simTimeSec,
-                  rec.samplingRateHz
-                );
-              }
-            }
-          } else {
-            if (mode === '1-lead') {
-              buffersRef.current[activeLead][idx] = sampleEcgVoltage(
-                activeLead,
+              // Strictly neutral standby resting baseline (NEVER altered by patient history)
+              buffersRef.current[lead][idx] = sampleEcgVoltage(
+                lead,
                 sweep.simTimeSec,
-                tel,
-                pCtx
+                STANDBY_NEUTRAL_TELEMETRY,
+                DEFAULT_PATIENT_CONTEXT
               );
-            } else {
-              for (const lead of ALL_LEADS) {
-                buffersRef.current[lead][idx] = sampleEcgVoltage(
-                  lead,
-                  sweep.simTimeSec,
-                  tel,
-                  pCtx
-                );
-              }
             }
           }
 
@@ -469,8 +489,13 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
       drawGrid(width, height, pxPerMm, currentTheme);
 
       const traceColor = TRACE_COLORS[currentTheme][tel.severity];
+      const leadHasData = (lead: LeadName): boolean => {
+        if (deviceLive && liveState) return liveState.activeLeads.has(lead);
+        if (rec) return rec.hasWaveformData && Boolean(rec.leads[lead]);
+        return true;
+      };
+
       if (mode === '1-lead') {
-        const hasSignal = !rec || Boolean(rec.leads[activeLead]);
         drawLeadStrip(
           activeLead,
           0,
@@ -481,7 +506,7 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
           traceColor,
           true,
           currentTheme,
-          hasSignal
+          leadHasData(activeLead)
         );
       } else {
         const cols = 4;
@@ -492,7 +517,6 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
         for (let r = 0; r < rows; r++) {
           for (let c = 0; c < cols; c++) {
             const lead = STANDARD_12_LEAD_LAYOUT[r][c];
-            const hasSignal = !rec || Boolean(rec.leads[lead]);
             drawLeadStrip(
               lead,
               c * cellW,
@@ -503,7 +527,7 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
               traceColor,
               false,
               currentTheme,
-              hasSignal
+              leadHasData(lead)
             );
           }
         }
@@ -518,7 +542,7 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
     };
-  }, []);
+  }, [liveDeviceStateRef]);
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -554,20 +578,31 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
 
   return (
     <div className="relative flex flex-col flex-1 min-h-0 bg-obsidian-card border border-obsidian-border rounded-2xl overflow-hidden shadow-sm">
-      {/* Minimal Canvas Toolbar */}
+      {/* Toolbar */}
       <div className="flex items-center justify-between px-4 py-2 border-b border-obsidian-border bg-obsidian-card/90 backdrop-blur-sm z-10">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <span
               className="h-2 w-2 rounded-full animate-pulse shrink-0"
               style={{ backgroundColor: dotColor }}
             />
-            <span className="text-xs font-medium text-alabaster truncate">
-              {recording ? recording.fileName : 'Synthetic Stream'}
-            </span>
+            {isDeviceConnected ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 truncate">
+                <Usb className="w-3.5 h-3.5" />
+                Live USB ECG Device
+              </span>
+            ) : recording ? (
+              <span className="text-xs font-semibold text-alabaster truncate">
+                {recording.fileName}
+              </span>
+            ) : (
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+                Standby Baseline — Upload ECG File or Plug In Device
+              </span>
+            )}
           </div>
 
-          {recording && (
+          {recording && recording.hasWaveformData && (
             <span className="hidden md:inline-flex px-2 py-0.5 rounded-full bg-obsidian-elevated border border-obsidian-border text-[10px] font-mono-tabular text-slate-600 dark:text-slate-300">
               {recording.availableLeads.length}L · {recording.durationSec.toFixed(1)}s
             </span>
@@ -579,7 +614,10 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
               onChange={(e) => onSelectSingleLead(e.target.value as LeadName)}
               className="bg-obsidian-bg border border-obsidian-border text-xs font-mono-tabular text-alabaster rounded-lg px-2 py-0.5 focus:outline-none focus:border-emerald-500"
             >
-              {(recording ? recording.availableLeads : ALL_LEADS).map((lead) => (
+              {(recording && recording.hasWaveformData
+                ? recording.availableLeads
+                : ALL_LEADS
+              ).map((lead) => (
                 <option key={lead} value={lead}>
                   Lead {lead}
                 </option>
@@ -590,8 +628,8 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
 
         <div className="flex items-center gap-2">
           <div className="hidden sm:flex items-center gap-2.5 text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400 pr-2 border-r border-obsidian-border">
-            <span>{patientContext.paperSpeed} mm/s</span>
-            <span>{patientContext.gain} mm/mV</span>
+            <span>{paperSpeed} mm/s</span>
+            <span>{gain} mm/mV</span>
             <span>{telemetry.samplingRateHz} Hz</span>
           </div>
 
@@ -641,6 +679,33 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
         className="relative flex-1 min-h-[340px] cursor-grab active:cursor-grabbing select-none"
       >
         <canvas ref={canvasRef} className="block w-full h-full" />
+
+        {/* Findings-Only File Overlay (when uploaded file contains text/XML findings without digitized samples) */}
+        {recording && !recording.hasWaveformData && (
+          <div className="absolute inset-0 flex items-center justify-center p-6 bg-obsidian-bg/85 backdrop-blur-sm">
+            <div className="max-w-lg w-full rounded-2xl bg-obsidian-card border border-obsidian-border p-6 shadow-lg space-y-3">
+              <div className="flex items-center gap-2.5 text-emerald-500">
+                <FileText className="w-5 h-5" />
+                <h3 className="text-base font-semibold text-alabaster">
+                  Findings-Only ECG Report Loaded
+                </h3>
+              </div>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                <span className="font-mono-tabular text-alabaster">{recording.fileName}</span>{' '}
+                contains ECG measurements and statements without raw digitized waveform samples.
+                These findings have been sent directly to the AI Clinical Assistant together with
+                your Patient History.
+              </p>
+              {recording.xmlDiagnoses.length > 0 && (
+                <ul className="rounded-xl bg-obsidian-bg border border-obsidian-border p-3.5 space-y-1.5 text-sm text-alabaster list-disc pl-6">
+                  {recording.xmlDiagnoses.map((d, i) => (
+                    <li key={i}>{d}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="pointer-events-none absolute bottom-3 right-3 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-obsidian-card/85 border border-obsidian-border text-[10px] text-slate-500 dark:text-slate-400 backdrop-blur-sm">
           <Maximize2 className="w-3 h-3" />
