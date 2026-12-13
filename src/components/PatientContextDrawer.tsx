@@ -5,13 +5,13 @@ import {
   ChevronDown,
   Cpu,
   Dna,
+  FlaskConical,
   HeartPulse,
   Pill,
-  Plus,
   RotateCcw,
   Scissors,
   SlidersHorizontal,
-  Trash2,
+  Stethoscope,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -21,22 +21,13 @@ import {
   PatientContext,
 } from '../types/ecg';
 import {
-  ACUTE_PRESENTATIONS,
-  ARRHYTHMIA_CONDUCTION_HISTORY,
-  CARDIAC_SURGICAL_HISTORY,
   CIED_DEVICE_TYPES,
   countActiveContextFactors,
   DEFAULT_PATIENT_CONTEXT,
-  ELECTROLYTE_ABNORMALITIES,
-  FAMILY_HISTORY_FACTORS,
   GAIN_CALIBRATIONS,
-  INFLAMMATORY_VASCULAR_CONDITIONS,
-  INHERITED_CHANNELOPATHIES,
-  MEDICATION_GROUPS,
   PAPER_SPEEDS,
-  STRUCTURAL_HEART_DISEASES,
-  SYSTEMIC_COMORBIDITIES,
 } from '../utils/patientContextSchema';
+import { ClinicalAutocompleteInput } from './ClinicalAutocompleteInput';
 
 interface PatientContextDrawerProps {
   isOpen: boolean;
@@ -48,15 +39,12 @@ interface PatientContextDrawerProps {
 type SectionKey =
   | 'demographics'
   | 'presentation'
+  | 'cardiovascular'
   | 'medications'
-  | 'cied'
-  | 'surgical'
-  | 'family_metabolic'
+  | 'electrolytes_systemic'
+  | 'cied_surgical'
+  | 'family'
   | 'calibration';
-
-function toggleInArray<T>(list: T[], item: T): T[] {
-  return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
-}
 
 export const PatientContextDrawer: React.FC<PatientContextDrawerProps> = ({
   isOpen,
@@ -67,71 +55,25 @@ export const PatientContextDrawer: React.FC<PatientContextDrawerProps> = ({
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
     demographics: true,
     presentation: true,
-    medications: false,
-    cied: false,
-    surgical: false,
-    family_metabolic: false,
+    cardiovascular: true,
+    medications: true,
+    electrolytes_systemic: false,
+    cied_surgical: false,
+    family: false,
     calibration: false,
   });
-
-  const [customMedName, setCustomMedName] = useState('');
-  const [customMedDose, setCustomMedDose] = useState('');
 
   const toggleSection = (key: SectionKey) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleToggleAcute = (item: (typeof ACUTE_PRESENTATIONS)[number]) => {
-    if (item === 'Asymptomatic') {
-      onChange({ ...context, acutePresentations: ['Asymptomatic'] });
-      return;
-    }
-    const withoutAsymp = context.acutePresentations.filter((x) => x !== 'Asymptomatic');
-    const next = toggleInArray(withoutAsymp, item);
-    onChange({
-      ...context,
-      acutePresentations: next.length > 0 ? next : ['Asymptomatic'],
-    });
-  };
-
-  const handleAddCustomMed = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = customMedName.trim();
-    if (!trimmed) return;
-    onChange({
-      ...context,
-      customMedications: [
-        ...context.customMedications,
-        {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          name: trimmed,
-          dosage: customMedDose.trim(),
-        },
-      ],
-    });
-    setCustomMedName('');
-    setCustomMedDose('');
-  };
-
-  const handleRemoveCustomMed = (id: string) => {
-    onChange({
-      ...context,
-      customMedications: context.customMedications.filter((m) => m.id !== id),
-    });
-  };
-
   const totalFactors = countActiveContextFactors(context);
-  const cvHistoryCount =
-    context.acutePresentations.filter((p) => p !== 'Asymptomatic').length +
-    context.structuralHeartDisease.length +
-    context.arrhythmiaHistory.length +
-    context.inflammatoryVascular.length +
-    context.channelopathies.length;
-  const medsCount = context.medications.length + context.customMedications.length;
-  const familyMetabolicCount =
-    context.familyHistory.length +
-    context.electrolyteAbnormalities.length +
-    context.systemicComorbidities.length;
+  const cvAndArrhythmiaCount =
+    context.cardiovascularDiseases.length + context.arrhythmiasAndConduction.length;
+  const elecAndSysCount =
+    context.electrolyteAndMetabolic.length + context.systemicAndPhysiologic.length;
+  const ciedAndSurgCount =
+    (context.cied.deviceType !== 'None' ? 1 : 0) + context.surgicalHistory.length;
 
   return (
     <AnimatePresence initial={false}>
@@ -139,12 +81,12 @@ export const PatientContextDrawer: React.FC<PatientContextDrawerProps> = ({
         <motion.aside
           key="patient-drawer"
           initial={{ width: 0, opacity: 0 }}
-          animate={{ width: 356, opacity: 1 }}
+          animate={{ width: 372, opacity: 1 }}
           exit={{ width: 0, opacity: 0 }}
           transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
           className="shrink-0 overflow-hidden h-full"
         >
-          <div className="w-[356px] h-full bg-obsidian-card border border-obsidian-border rounded-xl flex flex-col overflow-hidden">
+          <div className="w-[372px] h-full bg-obsidian-card border border-obsidian-border rounded-xl flex flex-col overflow-hidden">
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-obsidian-border">
               <div className="flex items-center gap-2">
@@ -154,7 +96,7 @@ export const PatientContextDrawer: React.FC<PatientContextDrawerProps> = ({
                     Patient Clinical Context
                   </h2>
                   <p className="text-[10px] font-mono-tabular text-slate-400 mt-0.5">
-                    {totalFactors} active ECG modifier{totalFactors === 1 ? '' : 's'}
+                    {totalFactors} AI-linked ECG modifier{totalFactors === 1 ? '' : 's'}
                   </p>
                 </div>
               </div>
@@ -179,11 +121,11 @@ export const PatientContextDrawer: React.FC<PatientContextDrawerProps> = ({
               </div>
             </div>
 
-            {/* Accordion Body */}
+            {/* Scrollable Autotyping Sections */}
             <div className="flex-1 overflow-y-auto divide-y divide-obsidian-border/80">
               {/* 1. Demographics & Baseline ECG */}
               <SectionBlock
-                title="Demographics & Baseline"
+                title="Demographics & Baseline ECG"
                 icon={<Activity className="w-3.5 h-3.5 text-emerald-400" />}
                 isOpen={openSections.demographics}
                 onToggle={() => toggleSection('demographics')}
@@ -268,11 +210,11 @@ export const PatientContextDrawer: React.FC<PatientContextDrawerProps> = ({
                     </div>
                     <div>
                       <label className="block text-[10px] font-medium uppercase tracking-wider text-slate-400 mb-1">
-                        Baseline ECG Notes
+                        Prior ECG Baseline
                       </label>
                       <input
                         type="text"
-                        placeholder="Chronic LBBB, old Q..."
+                        placeholder="e.g. Old inf Q, LBBB"
                         value={context.baselineEcgNotes}
                         onChange={(e) =>
                           onChange({ ...context, baselineEcgNotes: e.target.value })
@@ -284,185 +226,133 @@ export const PatientContextDrawer: React.FC<PatientContextDrawerProps> = ({
                 </div>
               </SectionBlock>
 
-              {/* 2. Clinical Presentation & Cardiovascular Diseases */}
+              {/* 2. Acute Clinical Presentation */}
               <SectionBlock
-                title="Presentation & CV History"
-                badgeCount={cvHistoryCount}
-                icon={<HeartPulse className="w-3.5 h-3.5 text-rose-400" />}
+                title="Acute Clinical Presentation"
+                badgeCount={context.acutePresentations.length}
+                icon={<Stethoscope className="w-3.5 h-3.5 text-rose-400" />}
                 isOpen={openSections.presentation}
                 onToggle={() => toggleSection('presentation')}
               >
+                <ClinicalAutocompleteInput
+                  label="Symptoms, Acuity & Onset"
+                  placeholder="Type chest pain, syncope, palpitations, overdose..."
+                  qualifierPlaceholder="Onset/Note"
+                  domain="presentation"
+                  items={context.acutePresentations}
+                  onChange={(next) => onChange({ ...context, acutePresentations: next })}
+                  tone="rose"
+                />
+              </SectionBlock>
+
+              {/* 3. Cardiovascular Diseases, Arrhythmias & Channelopathies */}
+              <SectionBlock
+                title="Cardiac Disease, Arrhythmia & Channelopathy"
+                badgeCount={cvAndArrhythmiaCount}
+                icon={<HeartPulse className="w-3.5 h-3.5 text-amber-400" />}
+                isOpen={openSections.cardiovascular}
+                onToggle={() => toggleSection('cardiovascular')}
+              >
                 <div className="space-y-3.5">
-                  <ChipGroup
-                    label="Acute Presentation"
-                    items={ACUTE_PRESENTATIONS}
-                    selected={context.acutePresentations}
-                    onToggle={handleToggleAcute}
-                    activeTone="rose"
-                  />
-                  <ChipGroup
-                    label="Structural & Ischemic Disease"
-                    items={STRUCTURAL_HEART_DISEASES}
-                    selected={context.structuralHeartDisease}
-                    onToggle={(item) =>
-                      onChange({
-                        ...context,
-                        structuralHeartDisease: toggleInArray(
-                          context.structuralHeartDisease,
-                          item
-                        ),
-                      })
+                  <ClinicalAutocompleteInput
+                    label="Structural, Ischemic, Pericardial & Congenital"
+                    placeholder="Type STEMI, Wellens, HCM, ARVC, pericarditis, PE..."
+                    qualifierPlaceholder="Stage/Note"
+                    domain="cardiovascular"
+                    items={context.cardiovascularDiseases}
+                    onChange={(next) =>
+                      onChange({ ...context, cardiovascularDiseases: next })
                     }
-                    activeTone="amber"
+                    tone="amber"
                   />
-                  <ChipGroup
-                    label="Arrhythmias & Conduction"
-                    items={ARRHYTHMIA_CONDUCTION_HISTORY}
-                    selected={context.arrhythmiaHistory}
-                    onToggle={(item) =>
-                      onChange({
-                        ...context,
-                        arrhythmiaHistory: toggleInArray(context.arrhythmiaHistory, item),
-                      })
+
+                  <ClinicalAutocompleteInput
+                    label="Arrhythmias, Conduction Blocks & Channelopathies"
+                    placeholder="Type AFib, WPW, LBBB, Brugada, Long QT, AV block..."
+                    qualifierPlaceholder="Type/Rate"
+                    domain="arrhythmia"
+                    items={context.arrhythmiasAndConduction}
+                    onChange={(next) =>
+                      onChange({ ...context, arrhythmiasAndConduction: next })
                     }
-                    activeTone="amber"
-                  />
-                  <ChipGroup
-                    label="Inflammatory, Vascular & Pericardial"
-                    items={INFLAMMATORY_VASCULAR_CONDITIONS}
-                    selected={context.inflammatoryVascular}
-                    onToggle={(item) =>
-                      onChange({
-                        ...context,
-                        inflammatoryVascular: toggleInArray(
-                          context.inflammatoryVascular,
-                          item
-                        ),
-                      })
-                    }
-                    activeTone="amber"
-                  />
-                  <ChipGroup
-                    label="Inherited Channelopathies"
-                    items={INHERITED_CHANNELOPATHIES}
-                    selected={context.channelopathies}
-                    onToggle={(item) =>
-                      onChange({
-                        ...context,
-                        channelopathies: toggleInArray(context.channelopathies, item),
-                      })
-                    }
-                    activeTone="rose"
+                    tone="rose"
                   />
                 </div>
               </SectionBlock>
 
-              {/* 3. Active Medications (ECG-Altering Drugs) */}
+              {/* 4. Active Medications & Toxicology */}
               <SectionBlock
-                title="Active Medications"
-                badgeCount={medsCount}
+                title="Active Medications & Toxicology"
+                badgeCount={context.activeMedications.length}
                 icon={<Pill className="w-3.5 h-3.5 text-amber-400" />}
                 isOpen={openSections.medications}
                 onToggle={() => toggleSection('medications')}
               >
+                <ClinicalAutocompleteInput
+                  label="ECG-Altering Drugs, Antiarrhythmics & Toxins"
+                  placeholder="Type amiodarone, digoxin, beta-blocker, azithromycin..."
+                  qualifierPlaceholder="Dosage"
+                  domain="medication"
+                  items={context.activeMedications}
+                  onChange={(next) => onChange({ ...context, activeMedications: next })}
+                  tone="amber"
+                />
+              </SectionBlock>
+
+              {/* 5. Electrolytes, Acid-Base & Systemic Modulators */}
+              <SectionBlock
+                title="Electrolytes, Endocrine & Systemic"
+                badgeCount={elecAndSysCount}
+                icon={<FlaskConical className="w-3.5 h-3.5 text-sky-400" />}
+                isOpen={openSections.electrolytes_systemic}
+                onToggle={() => toggleSection('electrolytes_systemic')}
+              >
                 <div className="space-y-3.5">
-                  {MEDICATION_GROUPS.map((group) => (
-                    <ChipGroup
-                      key={group.label}
-                      label={group.label}
-                      items={group.items}
-                      selected={context.medications}
-                      onToggle={(med) =>
-                        onChange({
-                          ...context,
-                          medications: toggleInArray(context.medications, med),
-                        })
-                      }
-                      activeTone="amber"
-                    />
-                  ))}
+                  <ClinicalAutocompleteInput
+                    label="Electrolyte & Acid-Base Disturbances"
+                    placeholder="Type hyperkalemia, hypokalemia, hypocalcemia, hypomag..."
+                    qualifierPlaceholder="Lab Value"
+                    domain="electrolyte"
+                    items={context.electrolyteAndMetabolic}
+                    onChange={(next) =>
+                      onChange({ ...context, electrolyteAndMetabolic: next })
+                    }
+                    tone="sky"
+                  />
 
-                  {/* Custom Medication + Dosage Input */}
-                  <div className="pt-2 border-t border-obsidian-border/70">
-                    <label className="block text-[10px] font-medium uppercase tracking-wider text-slate-400 mb-1.5">
-                      Additional Active Medication &amp; Dosage
-                    </label>
-                    <form onSubmit={handleAddCustomMed} className="flex gap-1.5">
-                      <input
-                        type="text"
-                        placeholder="Drug name"
-                        value={customMedName}
-                        onChange={(e) => setCustomMedName(e.target.value)}
-                        className="flex-1 min-w-0 bg-obsidian-bg border border-obsidian-border rounded-lg px-2.5 py-1.5 text-xs text-alabaster placeholder:text-slate-600 focus:outline-none focus:border-emerald-500/60"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Dose"
-                        value={customMedDose}
-                        onChange={(e) => setCustomMedDose(e.target.value)}
-                        className="w-20 bg-obsidian-bg border border-obsidian-border rounded-lg px-2 py-1.5 text-xs font-mono-tabular text-alabaster placeholder:text-slate-600 focus:outline-none focus:border-emerald-500/60"
-                      />
-                      <button
-                        type="submit"
-                        title="Add Medication"
-                        className="px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 transition-colors"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </form>
-
-                    {context.customMedications.length > 0 && (
-                      <div className="mt-2 space-y-1">
-                        {context.customMedications.map((entry) => (
-                          <div
-                            key={entry.id}
-                            className="flex items-center justify-between px-2.5 py-1 rounded-md bg-obsidian-bg border border-obsidian-border text-[11px]"
-                          >
-                            <span className="text-alabaster truncate">
-                              {entry.name}
-                              {entry.dosage && (
-                                <span className="text-slate-400 font-mono-tabular ml-1.5">
-                                  ({entry.dosage})
-                                </span>
-                              )}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveCustomMed(entry.id)}
-                              className="text-slate-500 hover:text-rose-400 ml-2"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                  <ClinicalAutocompleteInput
+                    label="Systemic, Neurologic, Thyroid, Athlete & Artifact"
+                    placeholder="Type hypothermia, SAH, CKD, thyroid, COPD, lead swap..."
+                    qualifierPlaceholder="Detail"
+                    domain="systemic"
+                    items={context.systemicAndPhysiologic}
+                    onChange={(next) =>
+                      onChange({ ...context, systemicAndPhysiologic: next })
+                    }
+                    tone="emerald"
+                  />
                 </div>
               </SectionBlock>
 
-              {/* 4. Cardiac Implantable Electronic Devices (CIEDs) */}
+              {/* 6. CIEDs & Cardiac Surgical History */}
               <SectionBlock
-                title="CIEDs (Pacemaker / ICD)"
-                badgeCount={context.cied.deviceType !== 'None' ? 1 : 0}
-                icon={<Cpu className="w-3.5 h-3.5 text-sky-400" />}
-                isOpen={openSections.cied}
-                onToggle={() => toggleSection('cied')}
+                title="CIEDs & Cardiac Surgery"
+                badgeCount={ciedAndSurgCount}
+                icon={<Cpu className="w-3.5 h-3.5 text-violet-400" />}
+                isOpen={openSections.cied_surgical}
+                onToggle={() => toggleSection('cied_surgical')}
               >
-                <div className="space-y-3">
+                <div className="space-y-3.5">
                   <div>
                     <label className="block text-[10px] font-medium uppercase tracking-wider text-slate-400 mb-1">
-                      Device Type
+                      Implanted Device (Pacemaker / ICD / CRT)
                     </label>
                     <select
                       value={context.cied.deviceType}
                       onChange={(e) =>
                         onChange({
                           ...context,
-                          cied: {
-                            ...context.cied,
-                            deviceType: e.target.value as PatientContext['cied']['deviceType'],
-                          },
+                          cied: { ...context.cied, deviceType: e.target.value },
                         })
                       }
                       className="w-full bg-obsidian-bg border border-obsidian-border rounded-lg px-2.5 py-1.5 text-xs text-alabaster focus:outline-none focus:border-emerald-500/60"
@@ -476,10 +366,10 @@ export const PatientContextDrawer: React.FC<PatientContextDrawerProps> = ({
                   </div>
 
                   {context.cied.deviceType !== 'None' && (
-                    <>
+                    <div className="space-y-2 p-2.5 rounded-lg bg-obsidian-bg border border-obsidian-border">
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[10px] font-medium uppercase tracking-wider text-slate-400 mb-1">
+                          <label className="block text-[10px] text-slate-400 mb-0.5">
                             Pacing Mode
                           </label>
                           <input
@@ -492,12 +382,12 @@ export const PatientContextDrawer: React.FC<PatientContextDrawerProps> = ({
                                 cied: { ...context.cied, pacingMode: e.target.value },
                               })
                             }
-                            className="w-full bg-obsidian-bg border border-obsidian-border rounded-lg px-2.5 py-1.5 text-xs font-mono-tabular text-alabaster placeholder:text-slate-600 focus:outline-none focus:border-emerald-500/60"
+                            className="w-full bg-obsidian-card border border-obsidian-border rounded-md px-2 py-1 text-xs font-mono-tabular text-alabaster"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] font-medium uppercase tracking-wider text-slate-400 mb-1">
-                            Pacing Dependent
+                          <label className="block text-[10px] text-slate-400 mb-0.5">
+                            Dependent
                           </label>
                           <select
                             value={context.cied.pacingDependent}
@@ -511,7 +401,7 @@ export const PatientContextDrawer: React.FC<PatientContextDrawerProps> = ({
                                 },
                               })
                             }
-                            className="w-full bg-obsidian-bg border border-obsidian-border rounded-lg px-2 py-1.5 text-xs text-alabaster focus:outline-none focus:border-emerald-500/60"
+                            className="w-full bg-obsidian-card border border-obsidian-border rounded-md px-2 py-1 text-xs text-alabaster"
                           >
                             <option value="Unknown">Unknown</option>
                             <option value="Yes">Yes</option>
@@ -519,109 +409,56 @@ export const PatientContextDrawer: React.FC<PatientContextDrawerProps> = ({
                           </select>
                         </div>
                       </div>
-
-                      <div>
-                        <label className="block text-[10px] font-medium uppercase tracking-wider text-slate-400 mb-1">
-                          Recent Interrogation / Shocks
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Appropriate ICD shock 2h ago"
-                          value={context.cied.recentInterrogationOrShocks}
-                          onChange={(e) =>
-                            onChange({
-                              ...context,
-                              cied: {
-                                ...context.cied,
-                                recentInterrogationOrShocks: e.target.value,
-                              },
-                            })
-                          }
-                          className="w-full bg-obsidian-bg border border-obsidian-border rounded-lg px-2.5 py-1.5 text-xs text-alabaster placeholder:text-slate-600 focus:outline-none focus:border-emerald-500/60"
-                        />
-                      </div>
-                    </>
+                      <input
+                        type="text"
+                        placeholder="Recent interrogation, shocks, or magnet use..."
+                        value={context.cied.recentInterrogationOrShocks}
+                        onChange={(e) =>
+                          onChange({
+                            ...context,
+                            cied: {
+                              ...context.cied,
+                              recentInterrogationOrShocks: e.target.value,
+                            },
+                          })
+                        }
+                        className="w-full bg-obsidian-card border border-obsidian-border rounded-md px-2 py-1 text-xs text-alabaster"
+                      />
+                    </div>
                   )}
+
+                  <ClinicalAutocompleteInput
+                    label="Cardiac Surgery, TAVR, PCI, Ablation & Transplant"
+                    placeholder="Type CABG, PCI, TAVR, SAVR, ablation, transplant..."
+                    qualifierPlaceholder="Date/Note"
+                    domain="surgical"
+                    items={context.surgicalHistory}
+                    onChange={(next) => onChange({ ...context, surgicalHistory: next })}
+                    tone="emerald"
+                  />
                 </div>
               </SectionBlock>
 
-              {/* 5. Cardiac Surgical & Interventional History */}
+              {/* 7. Family History & Genetic Risk */}
               <SectionBlock
-                title="Surgical & Interventional"
-                badgeCount={context.surgicalHistory.length}
-                icon={<Scissors className="w-3.5 h-3.5 text-violet-400" />}
-                isOpen={openSections.surgical}
-                onToggle={() => toggleSection('surgical')}
+                title="Family & Genetic History"
+                badgeCount={context.familyHistory.length}
+                icon={<Dna className="w-3.5 h-3.5 text-rose-400" />}
+                isOpen={openSections.family}
+                onToggle={() => toggleSection('family')}
               >
-                <ChipGroup
-                  label="Procedures & Surgery"
-                  items={CARDIAC_SURGICAL_HISTORY}
-                  selected={context.surgicalHistory}
-                  onToggle={(item) =>
-                    onChange({
-                      ...context,
-                      surgicalHistory: toggleInArray(context.surgicalHistory, item),
-                    })
-                  }
-                  activeTone="emerald"
+                <ClinicalAutocompleteInput
+                  label="Sudden Cardiac Death & Hereditary Syndromes"
+                  placeholder="Type sudden death <50y, familial HCM, Brugada, LQTS..."
+                  qualifierPlaceholder="Relation"
+                  domain="family"
+                  items={context.familyHistory}
+                  onChange={(next) => onChange({ ...context, familyHistory: next })}
+                  tone="rose"
                 />
               </SectionBlock>
 
-              {/* 6. Family History, Electrolytes & Comorbidities */}
-              <SectionBlock
-                title="Family, Electrolytes & Systemic"
-                badgeCount={familyMetabolicCount}
-                icon={<Dna className="w-3.5 h-3.5 text-emerald-400" />}
-                isOpen={openSections.family_metabolic}
-                onToggle={() => toggleSection('family_metabolic')}
-              >
-                <div className="space-y-3.5">
-                  <ChipGroup
-                    label="Family Cardiac History"
-                    items={FAMILY_HISTORY_FACTORS}
-                    selected={context.familyHistory}
-                    onToggle={(item) =>
-                      onChange({
-                        ...context,
-                        familyHistory: toggleInArray(context.familyHistory, item),
-                      })
-                    }
-                    activeTone="rose"
-                  />
-                  <ChipGroup
-                    label="Known Electrolyte Abnormalities"
-                    items={ELECTROLYTE_ABNORMALITIES}
-                    selected={context.electrolyteAbnormalities}
-                    onToggle={(item) =>
-                      onChange({
-                        ...context,
-                        electrolyteAbnormalities: toggleInArray(
-                          context.electrolyteAbnormalities,
-                          item
-                        ),
-                      })
-                    }
-                    activeTone="amber"
-                  />
-                  <ChipGroup
-                    label="Systemic Comorbidities"
-                    items={SYSTEMIC_COMORBIDITIES}
-                    selected={context.systemicComorbidities}
-                    onToggle={(item) =>
-                      onChange({
-                        ...context,
-                        systemicComorbidities: toggleInArray(
-                          context.systemicComorbidities,
-                          item
-                        ),
-                      })
-                    }
-                    activeTone="emerald"
-                  />
-                </div>
-              </SectionBlock>
-
-              {/* 7. Acquisition Calibration */}
+              {/* 8. Calibration Overrides */}
               <SectionBlock
                 title="Calibration Overrides"
                 icon={<SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />}
@@ -731,52 +568,3 @@ const SectionBlock: React.FC<SectionBlockProps> = ({
     {isOpen && <div className="px-4 pb-3.5 pt-1">{children}</div>}
   </div>
 );
-
-interface ChipGroupProps<T extends string> {
-  label: string;
-  items: readonly T[];
-  selected: readonly T[];
-  onToggle: (item: T) => void;
-  activeTone: 'emerald' | 'amber' | 'rose';
-}
-
-function ChipGroup<T extends string>({
-  label,
-  items,
-  selected,
-  onToggle,
-  activeTone,
-}: ChipGroupProps<T>) {
-  const toneClass = {
-    emerald: 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300',
-    amber: 'bg-amber-500/15 border-amber-500/45 text-amber-300',
-    rose: 'bg-rose-500/15 border-rose-500/45 text-rose-300',
-  }[activeTone];
-
-  return (
-    <div>
-      <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400 mb-1.5">
-        {label}
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {items.map((item) => {
-          const active = selected.includes(item);
-          return (
-            <button
-              key={item}
-              type="button"
-              onClick={() => onToggle(item)}
-              className={`px-2 py-1 rounded-md text-[11px] border text-left leading-tight transition-colors ${
-                active
-                  ? toneClass
-                  : 'bg-obsidian-bg border-obsidian-border text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {item}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
