@@ -2,15 +2,36 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --surface-bg: 244 247 250;
+  --surface-card: 255 255 255;
+  --surface-elevated: 241 245 249;
+  --surface-border: 226 232 240;
+  --text-primary: 15 23 42;
+  --scrollbar-thumb: #cbd5e1;
+  --scrollbar-hover: #94a3b8;
+}
+
+.dark {
+  --surface-bg: 9 10 15;
+  --surface-card: 17 19 26;
+  --surface-elevated: 24 28 39;
+  --surface-border: 34 39 54;
+  --text-primary: 243 244 246;
+  --scrollbar-thumb: #242938;
+  --scrollbar-hover: #363e54;
+}
+
 @layer base {
   html,
   body,
   #root {
     height: 100%;
     overflow: hidden;
-    background-color: #090a0f;
-    color: #f3f4f6;
+    background-color: rgb(var(--surface-bg));
+    color: rgb(var(--text-primary));
     font-family: 'Inter', system-ui, sans-serif;
+    transition: background-color 200ms ease, color 200ms ease;
   }
 }
 
@@ -19,7 +40,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle clinical scrollbars for drawers */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -28,9 +48,9 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1e2230;
+  background: var(--scrollbar-thumb);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #2e3448;
+  background: var(--scrollbar-hover);
 }
