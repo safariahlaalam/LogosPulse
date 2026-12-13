@@ -16,9 +16,9 @@ from engines.clinical_reasoner import (
 )
 
 app = FastAPI(
-    title="LogosPulse Cloud ECG API (Free Tier)",
+    title="LogosPulse Cloud ECG API (Vercel Serverless)",
     description="Decoupled Diagnostic Engine & Cloud Clinical Reasoning Engine",
-    version="3.0.0",
+    version="3.1.0",
 )
 
 app.add_middleware(
@@ -59,17 +59,18 @@ class ClinicalSuggestRequest(BaseModel):
 
 
 @app.get("/health")
+@app.get("/api/health")
 async def health_check() -> Dict[str, Any]:
     return {
         "status": "ok",
-        "deployment": "cloud-free-tier",
+        "deployment": "vercel-free-tier",
         "layers": {
             "ecgSignalAnalysis": signal_engine.backend_mode,
             "ecgMeasurements": "scipy + numpy deterministic signal processing",
             "evidence": "Live NCBI PubMed E-utilities + ACC/AHA/ESC Guidelines",
             "clinicalReasoning": "Cloud Free-Tier Medical LLM (Gemini / Groq / OpenRouter failover)",
-            "backend": "FastAPI on Render Free Tier",
-            "frontend": "LogosPulse Web (Vercel) & Cloud-Only Tauri Client",
+            "backend": "FastAPI on Vercel Python Functions",
+            "frontend": "LogosPulse Web & Cloud-Only Tauri Client",
         },
     }
 
@@ -106,21 +107,17 @@ async def interpret_ecg_endpoint(req: EcgInterpretRequest) -> Dict[str, Any]:
     leads = req.waveform.leads if req.waveform else None
     fs = req.waveform.samplingRateHz if req.waveform else 500
 
-    # Layer 2: Deterministic Signal-Processing Measurements
     measurements = compute_ecg_measurements(
         req.telemetry, leads=leads, sampling_rate_hz=fs
     )
-    # Layer 1: Specialized Signal Classifier
     classification = signal_engine.classify(
         measurements=measurements, telemetry=req.telemetry
     )
-    # Layer 4: Cloud Evidence Retrieval (Live PubMed + Guidelines)
     evidence = await retrieve_evidence(
         signal_analysis=classification,
         measurements=measurements,
         patient_context=req.patientContext,
     )
-    # Layer 3: Cloud Free-Tier Clinical Reasoning LLM
     report = await run_cloud_medical_reasoning(
         signal_analysis=classification,
         measurements=measurements,
