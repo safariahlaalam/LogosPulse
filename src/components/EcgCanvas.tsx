@@ -61,7 +61,6 @@ const SPRING_DAMPING = 22;
 const FADE_BUCKETS = 16;
 const ERASE_GAP_PX = 24;
 
-// Neutral resting telemetry used strictly when idle (no file & no device connected)
 const STANDBY_NEUTRAL_TELEMETRY: ClinicalTelemetry = {
   heartRateBpm: 72,
   prIntervalMs: 160,
@@ -161,6 +160,7 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
     simTimeSec: 0,
     cursorPx: 0,
     bufferLength: 0,
+    needsPrefill: true,
   });
 
   const dragRef = useRef({ isDragging: false, lastX: 0, lastY: 0 });
@@ -169,6 +169,7 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
   useEffect(() => {
     sweepStateRef.current.simTimeSec = 0;
     sweepStateRef.current.cursorPx = 0;
+    sweepStateRef.current.needsPrefill = true;
     for (const lead of ALL_LEADS) {
       if (buffersRef.current[lead]) {
         buffersRef.current[lead].fill(Number.NaN);
@@ -206,6 +207,7 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
       if (sweepStateRef.current.bufferLength === targetLen) return;
       sweepStateRef.current.bufferLength = targetLen;
       sweepStateRef.current.cursorPx = 0;
+      sweepStateRef.current.needsPrefill = true;
       for (const lead of ALL_LEADS) {
         const arr = new Float32Array(targetLen);
         arr.fill(Number.NaN);
@@ -437,14 +439,31 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
       const pxPerMm = mode === '1-lead' ? PX_PER_MM_BASE : PX_PER_MM_BASE * 0.72;
       const pxPerMv = currentGain * pxPerMm;
       const sweepPxPerSec = speed * pxPerMm;
+      const secPerCol = 1 / sweepPxPerSec;
 
       const liveState = liveDeviceStateRef.current;
       const leadsToWrite = mode === '1-lead' ? [activeLead] : ALL_LEADS;
+      const sweep = sweepStateRef.current;
+
+      if (sweep.needsPrefill && rec && rec.hasWaveformData && !deviceLive) {
+        const prefillCols = Math.max(1, sweep.bufferLength - 28);
+        for (let c = 0; c < prefillCols; c++) {
+          const t = c * secPerCol;
+          for (const lead of ALL_LEADS) {
+            buffersRef.current[lead][c] = sampleRecordedLead(
+              rec.leads[lead],
+              t,
+              rec.samplingRateHz
+            );
+          }
+        }
+        sweep.simTimeSec = prefillCols * secPerCol;
+        sweep.cursorPx = prefillCols % sweep.bufferLength;
+        sweep.needsPrefill = false;
+      }
 
       if (playing && !(rec && !rec.hasWaveformData)) {
-        const sweep = sweepStateRef.current;
         const stepCols = Math.max(1, Math.round(sweepPxPerSec * dt));
-        const secPerCol = 1 / sweepPxPerSec;
 
         for (let s = 0; s < stepCols; s++) {
           sweep.simTimeSec += secPerCol;
@@ -462,7 +481,6 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
                 rec.samplingRateHz
               );
             } else {
-              // Strictly neutral standby resting baseline (NEVER altered by patient history)
               buffersRef.current[lead][idx] = sampleEcgVoltage(
                 lead,
                 sweep.simTimeSec,
@@ -578,7 +596,6 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
 
   return (
     <div className="relative flex flex-col flex-1 min-h-0 bg-obsidian-card border border-obsidian-border rounded-2xl overflow-hidden shadow-sm">
-      {/* Toolbar */}
       <div className="flex items-center justify-between px-4 py-2 border-b border-obsidian-border bg-obsidian-card/90 backdrop-blur-sm z-10">
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -604,7 +621,7 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
 
           {recording && recording.hasWaveformData && (
             <span className="hidden md:inline-flex px-2 py-0.5 rounded-full bg-obsidian-elevated border border-obsidian-border text-[10px] font-mono-tabular text-slate-600 dark:text-slate-300">
-              {recording.availableLeads.length}L · {recording.durationSec.toFixed(1)}s
+              {recording.availableLeads.join(',')} · {recording.durationSec.toFixed(1)}s
             </span>
           )}
 
@@ -680,7 +697,6 @@ export const EcgCanvas: React.FC<EcgCanvasProps> = ({
       >
         <canvas ref={canvasRef} className="block w-full h-full" />
 
-        {/* Findings-Only File Overlay (when uploaded file contains text/XML findings without digitized samples) */}
         {recording && !recording.hasWaveformData && (
           <div className="absolute inset-0 flex items-center justify-center p-6 bg-obsidian-bg/85 backdrop-blur-sm">
             <div className="max-w-lg w-full rounded-2xl bg-obsidian-card border border-obsidian-border p-6 shadow-lg space-y-3">
