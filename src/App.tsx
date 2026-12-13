@@ -1,19 +1,21 @@
-// src/App.tsx
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BrainCircuit,
   Grid,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Radio,
-  Sparkles,
+  Sun,
   Upload,
 } from 'lucide-react';
 import {
   InputMode,
   LeadName,
+  ParsedEcgRecording,
   PatientContext,
+  ThemeMode,
   ViewMode,
 } from './types/ecg';
 import {
@@ -23,10 +25,7 @@ import {
   persistPatientContext,
 } from './utils/patientContextSchema';
 import { evaluateClinicalTelemetry } from './utils/ecgGenerator';
-import {
-  AvailableUpdateInfo,
-  checkForDesktopUpdate,
-} from './lib/updater';
+import { AvailableUpdateInfo, checkForDesktopUpdate } from './lib/updater';
 import { EcgCanvas } from './components/EcgCanvas';
 import { PatientContextDrawer } from './components/PatientContextDrawer';
 import { TelemetryStrip } from './components/TelemetryStrip';
@@ -36,62 +35,83 @@ import { SplashScreen } from './components/SplashScreen';
 import { UpdateBanner } from './components/UpdateBanner';
 import { EcgAgentPanel } from './components/EcgAgentPanel';
 
+const THEME_STORAGE_KEY = 'logospulse.theme.v1';
+
 export function App() {
   const [showSplash, setShowSplash] = useState(true);
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    if (typeof window === 'undefined') return 'dark';
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return saved === 'light' || saved === 'dark' ? saved : 'dark';
+  });
+
   const [inputMode, setInputMode] = useState<InputMode>('live');
   const [viewMode, setViewMode] = useState<ViewMode>('12-lead');
   const [selectedSingleLead, setSelectedSingleLead] = useState<LeadName>('II');
-  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
+  const [agentExpanded, setAgentExpanded] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
+
   const [patientContext, setPatientContext] = useState<PatientContext>(() =>
     loadPersistedPatientContext()
   );
+  const [parsedRecording, setParsedRecording] =
+    useState<ParsedEcgRecording | null>(null);
   const [sweepResetToken, setSweepResetToken] = useState(0);
-  const [loadedSourceLabel, setLoadedSourceLabel] = useState(
-    'Synthetic 12-Lead Stream'
-  );
   const [availableUpdate, setAvailableUpdate] =
     useState<AvailableUpdateInfo | null>(null);
 
-  // Persist expanded patient context whenever clinician updates it
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  }, [theme]);
+
   useEffect(() => {
     persistPatientContext(patientContext);
   }, [patientContext]);
 
-  // Silently check for signed desktop updates on startup (no-op on Vercel web)
   useEffect(() => {
     let active = true;
     void checkForDesktopUpdate().then((update) => {
-      if (active && update) {
-        setAvailableUpdate(update);
-      }
+      if (active && update) setAvailableUpdate(update);
     });
     return () => {
       active = false;
     };
   }, []);
 
-  const telemetry = useMemo(
-    () => evaluateClinicalTelemetry(patientContext),
-    [patientContext]
-  );
+  const telemetry = useMemo(() => {
+    if (parsedRecording) return parsedRecording.telemetry;
+    return evaluateClinicalTelemetry(patientContext);
+  }, [parsedRecording, patientContext]);
 
   const activeContextCount = useMemo(
     () => countActiveContextFactors(patientContext),
     [patientContext]
   );
 
+  const loadedSourceLabel = parsedRecording
+    ? `${parsedRecording.fileName} (${parsedRecording.samplingRateHz} Hz)`
+    : 'Synthetic 12-Lead Stream';
+
   const handleLoadSampleSinus = () => {
+    setParsedRecording(null);
     setPatientContext(DEFAULT_PATIENT_CONTEXT);
     setInputMode('live');
     setIsPlaying(true);
-    setLoadedSourceLabel('Sample Normal Sinus Rhythm (250 Hz)');
     setSweepResetToken((n) => n + 1);
   };
 
-  const handleFileAccepted = (fileName: string) => {
-    setLoadedSourceLabel(`Loaded: ${fileName} (Preview)`);
+  const handleRecordingParsed = (recording: ParsedEcgRecording) => {
+    setParsedRecording(recording);
+    setSelectedSingleLead(recording.primaryLead);
+    setViewMode(recording.availableLeads.length >= 6 ? '12-lead' : '1-lead');
     setInputMode('live');
     setIsPlaying(true);
     setSweepResetToken((n) => n + 1);
@@ -99,20 +119,20 @@ export function App() {
 
   return (
     <div className="h-screen w-screen flex flex-col bg-obsidian-bg text-alabaster overflow-hidden">
-      {/* High-Tier Brand Reveal Splash Screen */}
       <AnimatePresence>
-        {showSplash && <SplashScreen onComplete={() => setShowSplash(false)} />}
+        {showSplash && (
+          <SplashScreen durationMs={1800} onComplete={() => setShowSplash(false)} />
+        )}
       </AnimatePresence>
 
-      {/* Top Clinical Command Bar */}
-      <header className="shrink-0 h-14 px-4 border-b border-obsidian-border bg-obsidian-card/85 backdrop-blur-md flex items-center justify-between gap-3">
-        {/* Left: Drawer Toggle + LogosPulse Unified Brand Mark */}
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Top Command Bar */}
+      <header className="shrink-0 h-14 px-4 border-b border-obsidian-border bg-obsidian-card/90 backdrop-blur-md flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => setDrawerOpen((prev) => !prev)}
-            className="relative p-1.5 rounded-lg border border-obsidian-border bg-obsidian-bg hover:bg-obsidian-elevated text-slate-300 hover:text-alabaster transition-colors"
-            title={drawerOpen ? 'Hide Patient Context' : 'Show Patient Context'}
+            className="relative p-2 rounded-xl border border-obsidian-border bg-obsidian-bg hover:bg-obsidian-elevated text-slate-600 dark:text-slate-300 transition-colors"
+            title="Patient Context"
           >
             {drawerOpen ? (
               <PanelLeftClose className="w-4 h-4" />
@@ -120,25 +140,21 @@ export function App() {
               <PanelLeftOpen className="w-4 h-4" />
             )}
             {!drawerOpen && activeContextCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 px-1 min-w-[16px] h-4 rounded-full bg-emerald-500 text-[#090A0F] text-[9px] font-bold font-mono-tabular flex items-center justify-center">
+              <span className="absolute -top-1 -right-1 px-1 min-w-[16px] h-4 rounded-full bg-emerald-500 text-white text-[9px] font-bold font-mono-tabular flex items-center justify-center">
                 {activeContextCount}
               </span>
             )}
           </button>
 
-          <LogosPulseLogo
-            variant="lockup"
-            size={30}
-            subtitle={loadedSourceLabel}
-          />
+          <LogosPulseLogo variant="lockup" size={28} />
         </div>
 
-        {/* Center: Animated Segmented Input Mode Switcher */}
-        <div className="relative flex items-center bg-obsidian-bg border border-obsidian-border rounded-lg p-1">
+        {/* Upload / Monitor Switcher */}
+        <div className="relative flex items-center bg-obsidian-bg border border-obsidian-border rounded-xl p-1">
           {(
             [
-              { id: 'upload', label: 'Drop / Upload ECG File', Icon: Upload },
-              { id: 'live', label: 'Live Device Stream', Icon: Radio },
+              { id: 'upload', label: 'Upload', Icon: Upload },
+              { id: 'live', label: 'Monitor', Icon: Radio },
             ] as const
           ).map(({ id, label, Icon }) => {
             const active = inputMode === id;
@@ -147,29 +163,29 @@ export function App() {
                 key={id}
                 type="button"
                 onClick={() => setInputMode(id)}
-                className={`relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-                  active ? 'text-alabaster' : 'text-slate-400 hover:text-slate-200'
+                className={`relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
+                  active ? 'text-alabaster' : 'text-slate-500 hover:text-alabaster'
                 }`}
               >
                 {active && (
                   <motion.span
                     layoutId="input-mode-pill"
                     transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                    className="absolute inset-0 rounded-md bg-obsidian-elevated border border-obsidian-border -z-10"
+                    className="absolute inset-0 rounded-lg bg-obsidian-card border border-obsidian-border shadow-sm -z-10"
                   />
                 )}
                 <Icon className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">{label}</span>
+                <span>{label}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Right: Desktop Update Pill + 1/12-Lead Toggle + AI Agent + Sample */}
+        {/* Lead Mode + Theme Toggle + AI Agent */}
         <div className="flex items-center gap-2">
           {availableUpdate && <UpdateBanner update={availableUpdate} />}
 
-          <div className="relative flex items-center bg-obsidian-bg border border-obsidian-border rounded-lg p-1">
+          <div className="hidden sm:flex items-center bg-obsidian-bg border border-obsidian-border rounded-xl p-1">
             {(['1-lead', '12-lead'] as ViewMode[]).map((mode) => {
               const active = viewMode === mode;
               return (
@@ -177,19 +193,19 @@ export function App() {
                   key={mode}
                   type="button"
                   onClick={() => setViewMode(mode)}
-                  className={`relative z-10 flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-mono-tabular transition-colors ${
-                    active ? 'text-alabaster' : 'text-slate-400 hover:text-slate-200'
+                  className={`relative z-10 flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-mono-tabular transition-colors ${
+                    active ? 'text-alabaster' : 'text-slate-500 hover:text-alabaster'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="lead-mode-pill"
                       transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                      className="absolute inset-0 rounded-md bg-obsidian-elevated border border-obsidian-border -z-10"
+                      className="absolute inset-0 rounded-lg bg-obsidian-card border border-obsidian-border shadow-sm -z-10"
                     />
                   )}
                   {mode === '12-lead' && <Grid className="w-3 h-3" />}
-                  {mode.toUpperCase()}
+                  {mode === '1-lead' ? '1L' : '12L'}
                 </button>
               );
             })}
@@ -197,31 +213,41 @@ export function App() {
 
           <button
             type="button"
-            onClick={() => setAgentOpen((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-              agentOpen
-                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                : 'bg-obsidian-bg hover:bg-obsidian-elevated border-obsidian-border text-slate-200'
-            }`}
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            className="p-2 rounded-xl border border-obsidian-border bg-obsidian-bg hover:bg-obsidian-elevated text-slate-600 dark:text-slate-300 transition-colors"
           >
-            <BrainCircuit className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="hidden md:inline">AI ECG Agent</span>
+            {theme === 'dark' ? (
+              <Sun className="w-4 h-4 text-amber-400" />
+            ) : (
+              <Moon className="w-4 h-4 text-slate-700" />
+            )}
           </button>
 
           <button
             type="button"
-            onClick={handleLoadSampleSinus}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-xs font-medium text-emerald-300 transition-colors"
+            onClick={() => {
+              if (agentOpen) {
+                setAgentOpen(false);
+                setAgentExpanded(false);
+              } else {
+                setAgentOpen(true);
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors ${
+              agentOpen
+                ? 'bg-emerald-500 border-emerald-500 text-white shadow-sm'
+                : 'bg-emerald-500/12 hover:bg-emerald-500/20 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+            }`}
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Sample Sinus</span>
+            <BrainCircuit className="w-3.5 h-3.5" />
+            <span>AI Agent</span>
           </button>
         </div>
       </header>
 
       {/* Main Workspace */}
       <main className="flex-1 min-h-0 flex gap-3 p-3 overflow-hidden">
-        {/* Left Collapsible Patient Context Drawer */}
         <PatientContextDrawer
           isOpen={drawerOpen}
           onClose={() => setDrawerOpen(false)}
@@ -229,7 +255,6 @@ export function App() {
           onChange={setPatientContext}
         />
 
-        {/* Center Telemetry + Oscilloscope Column */}
         <section className="flex-1 min-w-0 flex flex-col gap-3">
           <TelemetryStrip telemetry={telemetry} />
 
@@ -238,15 +263,15 @@ export function App() {
               <FileUploadOverlay
                 key="upload-view"
                 onLoadSample={handleLoadSampleSinus}
-                onFileAccepted={handleFileAccepted}
+                onRecordingParsed={handleRecordingParsed}
               />
             ) : (
               <motion.div
                 key="canvas-view"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.22 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
                 className="flex-1 min-h-0 flex"
               >
                 <EcgCanvas
@@ -255,6 +280,8 @@ export function App() {
                   onSelectSingleLead={setSelectedSingleLead}
                   patientContext={patientContext}
                   telemetry={telemetry}
+                  recording={parsedRecording}
+                  theme={theme}
                   isPlaying={isPlaying}
                   onTogglePlay={() => setIsPlaying((p) => !p)}
                   sweepResetToken={sweepResetToken}
@@ -264,13 +291,22 @@ export function App() {
           </AnimatePresence>
         </section>
 
-        {/* Right Collapsible Dedicated ECG AI Agent Panel */}
         <EcgAgentPanel
           isOpen={agentOpen}
-          onClose={() => setAgentOpen(false)}
+          isExpanded={agentExpanded}
+          onToggleExpand={() => setAgentExpanded((prev) => !prev)}
+          onReturnToMain={() => {
+            setAgentExpanded(false);
+            setAgentOpen(false);
+          }}
+          onClose={() => {
+            setAgentExpanded(false);
+            setAgentOpen(false);
+          }}
           patientContext={patientContext}
           telemetry={telemetry}
           sourceLabel={loadedSourceLabel}
+          recording={parsedRecording}
         />
       </main>
     </div>
