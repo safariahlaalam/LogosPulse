@@ -59,8 +59,6 @@ function pushSampleFrame(state: LiveDeviceStreamState, values: number[]): void {
 
   const capacity = state.ringBuffers.II.length;
   const idx = state.writeIndex;
-
-  // Normalize ADC counts if raw values exceed typical mV range
   const scale = values.some((v) => Math.abs(v) > 25) ? 0.001 : 1;
 
   if (values.length === 1) {
@@ -76,7 +74,6 @@ function pushSampleFrame(state: LiveDeviceStreamState, values: number[]): void {
       state.activeLeads.add(lead);
     });
   } else if (values.length === 8) {
-    // Standard 8-channel ECG hardware (I, II, V1–V6) -> derive III, aVR, aVL, aVF live
     const iVal = values[0] * scale;
     const iiVal = values[1] * scale;
     const map: Partial<Record<LeadName, number>> = {
@@ -112,10 +109,6 @@ function pushSampleFrame(state: LiveDeviceStreamState, values: number[]): void {
   state.totalSamples += 1;
 }
 
-/**
- * Extracts a chronological snapshot of the last N seconds from the live USB ring buffer
- * for Python backend analysis & AI clinical interpretation.
- */
 export function snapshotLiveDeviceRecording(
   state: LiveDeviceStreamState
 ): ParsedEcgRecording | null {
