@@ -14,6 +14,7 @@ export type LeadName =
 
 export type ViewMode = '1-lead' | '12-lead';
 export type InputMode = 'live' | 'upload';
+export type ThemeMode = 'dark' | 'light';
 export type ClinicalSeverity = 'normal' | 'borderline' | 'critical';
 
 export type AgeUnit = 'years' | 'months';
@@ -87,6 +88,20 @@ export interface ClinicalTelemetry {
   severity: ClinicalSeverity;
   rhythmLabel: string;
   clinicalNotes: string[];
+  rrIrregularityCv?: number;
+  isRecordedSignal?: boolean;
+}
+
+export interface ParsedEcgRecording {
+  fileName: string;
+  format: 'hl7-aecg' | 'ge-muse' | 'philips-xml' | 'generic-xml' | 'csv' | 'json';
+  samplingRateHz: number;
+  durationSec: number;
+  leads: Partial<Record<LeadName, Float32Array>>;
+  availableLeads: LeadName[];
+  primaryLead: LeadName;
+  xmlDiagnoses: string[];
+  telemetry: ClinicalTelemetry;
 }
 
 export interface EcgAgentFinding {
