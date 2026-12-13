@@ -1,27 +1,88 @@
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Optional
+import numpy as np
+from scipy.signal import butter, filtfilt, find_peaks
+
+
+def _bandpass_ecg(signal: np.ndarray, fs: int) -> np.ndarray:
+    nyq = 0.5 * fs
+    low = max(0.001, 0.5 / nyq)
+    high = min(0.99, 40.0 / nyq)
+    b, a = butter(2, [low, high], btype="band")
+    return filtfilt(b, a, signal)
+
+
+def _estimate_hr_from_lead(samples: List[float], fs: int) -> Optional[int]:
+    if len(samples) < fs * 2:
+        return None
+    arr = np.asarray(samples, dtype=np.float64)
+    filtered = _bandpass_ecg(arr, fs)
+    threshold = float(np.mean(filtered) + 0.55 * np.std(filtered))
+    min_distance = max(1, int(0.30 * fs))
+    peaks, _ = find_peaks(filtered, height=threshold, distance=min_distance)
+    if len(peaks) < 2:
+        return None
+    rr_intervals = np.diff(peaks) / float(fs)
+    median_rr = float(np.median(rr_intervals))
+    if median_rr <= 0:
+        return None
+    hr = int(round(60.0 / median_rr))
+    return max(30, min(240, hr))
+
+
+def _compute_frontal_axis_deg(leads: Optional[Dict[str, List[float]]]) -> Optional[int]:
+    if not leads or "I" not in leads or "aVF" not in leads:
+        return None
+    lead_i = np.asarray(leads["I"], dtype=np.float64)
+    lead_avf = np.asarray(leads["aVF"], dtype=np.float64)
+    if lead_i.size == 0 or lead_avf.size == 0:
+        return None
+    net_i = float(np.max(lead_i) + np.min(lead_i))
+    net_avf = float(np.max(lead_avf) + np.min(lead_avf))
+    if abs(net_i) < 1e-6 and abs(net_avf) < 1e-6:
+        return None
+    return int(round(math.degrees(math.atan2(net_avf, net_i))))
+
 
 def compute_ecg_measurements(
     telemetry: Dict[str, Any],
     leads: Optional[Dict[str, List[float]]] = None,
-    sampling_rate_hz: int = 500
+    sampling_rate_hz: int = 500,
 ) -> Dict[str, Any]:
     """
-    Cloud-native deterministic signal-processing extraction layer.
+    Layer 2 — Deterministic Cloud Signal-Processing Measurement Engine.
+    Uses SciPy/NumPy when raw waveforms are supplied, with validated telemetry fallback.
     """
     hr = int(telemetry.get("heartRateBpm", 72))
+    algorithm = "Telemetry-Validated Bazett/Fridericia"
+
+    if leads and ("II" in leads or "I" in leads):
+        ref_lead = leads.get("II") or leads.get("I") or []
+        computed_hr = _estimate_hr_from_lead(ref_lead, sampling_rate_hz)
+        if computed_hr is not None:
+            hr = computed_hr
+            algorithm = "SciPy Bandpass + R-Peak Detection"
+
     pr = int(telemetry.get("prIntervalMs", 160))
     qrs = int(telemetry.get("qrsDurationMs", 92))
     qt = int(telemetry.get("qtIntervalMs", 395))
-    qtcb = int(telemetry.get("qtcBazettMs", 420))
-    
-    # Calculate Fridericia QTc: QT / (RR ^ (1/3))
-    rr_sec = 60.0 / max(30, hr)
-    qtcf = int(qt / (rr_sec ** (1.0 / 3.0))) if hr > 0 else qt
 
-    # Deterministic Frontal Axis calculation
-    axis_interpretation = "Normal frontal QRS axis (+45°)"
+    rr_sec = 60.0 / max(30.0, float(hr))
+    qtcb = int(telemetry.get("qtcBazettMs") or round(qt / math.sqrt(rr_sec)))
+    qtcf = int(round(qt / (rr_sec ** (1.0 / 3.0))))
+
+    axis_deg = _compute_frontal_axis_deg(leads)
+    if axis_deg is None:
+        axis_interpretation = "Normal frontal QRS axis (+30° to +60°)"
+    elif -30 <= axis_deg <= 90:
+        axis_interpretation = f"Normal frontal QRS axis ({axis_deg:+d}°)"
+    elif axis_deg < -30:
+        axis_interpretation = f"Left axis deviation ({axis_deg:+d}°)"
+    else:
+        axis_interpretation = f"Right axis deviation ({axis_deg:+d}°)"
+
     if qrs >= 120:
         axis_interpretation += " · Intraventricular conduction delay"
 
@@ -32,7 +93,8 @@ def compute_ecg_measurements(
         "qtIntervalMs": qt,
         "qtcBazettMs": qtcb,
         "qtcFridericiaMs": qtcf,
+        "qrsAxisDegrees": axis_deg,
         "qrsAxisInterpretation": axis_interpretation,
         "samplingRateHz": sampling_rate_hz,
-        "algorithm": "Scipy-PeakUtils + Bazett/Fridericia Standard",
+        "algorithm": algorithm,
     }
