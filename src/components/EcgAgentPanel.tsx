@@ -96,7 +96,6 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
     loadAiProviderConfig()
   );
 
-  // Automatically switch to Large letters when expanded for effortless clinical reading
   useEffect(() => {
     setTextScale(isExpanded ? 'large' : 'normal');
   }, [isExpanded]);
@@ -189,7 +188,6 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
     );
   };
 
-  // Typography scale tokens so expanded reading is genuinely large and effortless
   const ty = {
     normal: {
       headline: 'text-base font-semibold leading-snug',
@@ -275,7 +273,6 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {/* Font Size Switcher for Doctor Readability */}
           <button
             type="button"
             onClick={cycleTextScale}
@@ -288,8 +285,11 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
             </span>
           </button>
 
-          <span
-            className={`hidden sm:inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-mono-tabular ${
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((p) => !p)}
+            title="Configure Cloud AI Key"
+            className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-mono-tabular transition-colors ${
               isCloudConnected
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
                 : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
@@ -300,8 +300,8 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
             ) : (
               <CloudAlert className="w-3.5 h-3.5" />
             )}
-            {isCloudConnected ? 'Cloud' : 'Setup'}
-          </span>
+            <span>{isCloudConnected ? 'Cloud AI' : 'Add AI Key'}</span>
+          </button>
 
           <button
             type="button"
@@ -382,7 +382,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-alabaster">
                 <KeyRound className="w-3.5 h-3.5 text-emerald-500" />
-                Cloud API Settings
+                Free Cloud AI Provider (Gemini / Groq / OpenRouter)
               </span>
               <div className="flex gap-1">
                 {(
@@ -410,7 +410,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                 type="url"
                 value={cloudUrl}
                 onChange={(e) => setCloudUrl(e.target.value)}
-                placeholder="Cloud Backend URL (optional on Vercel)"
+                placeholder="Cloud Backend URL (leave blank on Vercel)"
                 className="bg-obsidian-card border border-obsidian-border rounded-lg px-2.5 py-1.5 text-xs font-mono-tabular text-alabaster focus:outline-none focus:border-emerald-500"
               />
               <input
@@ -428,7 +428,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                 onChange={(e) =>
                   setAiConfig({ ...aiConfig, apiKey: e.target.value })
                 }
-                placeholder="API Key (optional if set on server)"
+                placeholder="Paste Gemini / Groq / OpenRouter API Key"
                 className="bg-obsidian-card border border-obsidian-border rounded-lg px-2.5 py-1.5 text-xs font-mono-tabular text-alabaster focus:outline-none focus:border-emerald-500"
               />
               <input
@@ -454,7 +454,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                 type="submit"
                 className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold"
               >
-                Save &amp; Run
+                Save &amp; Run AI
               </button>
             </div>
           </div>
@@ -526,6 +526,21 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
           </div>
         ) : (
           <div className={`space-y-5 ${isExpanded ? 'max-w-6xl mx-auto' : ''}`}>
+            {report.source === 'cloud-fallback' && !settingsOpen && (
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/35 px-4 py-3 flex items-center justify-between gap-3">
+                <span className="text-xs text-amber-800 dark:text-amber-200">
+                  No Cloud AI key detected yet. Add a free Gemini, Groq, or OpenRouter key to run full clinical LLM synthesis.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold"
+                >
+                  Add Key
+                </button>
+              </div>
+            )}
+
             {/* OVERVIEW TAB */}
             {activeTab === 'overview' && (
               <div
@@ -540,7 +555,9 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                     className={`rounded-2xl bg-obsidian-bg border border-obsidian-border ${ty.pad} space-y-3`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className={`${ty.meta} font-medium text-slate-500 dark:text-slate-400`}>
+                      <span
+                        className={`${ty.meta} font-medium text-slate-500 dark:text-slate-400`}
+                      >
                         Primary Clinical Impression
                       </span>
                       <span
@@ -647,7 +664,9 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                               {item.category}
                             </span>
                           </div>
-                          <p className={`${ty.body} text-slate-600 dark:text-slate-300`}>
+                          <p
+                            className={`${ty.body} text-slate-600 dark:text-slate-300`}
+                          >
                             {item.detail}
                           </p>
                         </div>
@@ -837,10 +856,14 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                         <div className={`${ty.cardTitle} text-alabaster`}>
                           {src.title}
                         </div>
-                        <p className={`${ty.meta} font-mono-tabular text-emerald-600 dark:text-emerald-400`}>
+                        <p
+                          className={`${ty.meta} font-mono-tabular text-emerald-600 dark:text-emerald-400`}
+                        >
                           {src.citation}
                         </p>
-                        <p className={`${ty.body} text-slate-600 dark:text-slate-300`}>
+                        <p
+                          className={`${ty.body} text-slate-600 dark:text-slate-300`}
+                        >
                           {src.snippet}
                         </p>
                       </div>
@@ -869,11 +892,11 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
         (isExpanded ? (
           <motion.div
             key="ecg-agent-fullscreen"
-            initial={{ opacity: 0, scale: 0.985 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.985 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed inset-0 z-40 bg-obsidian-bg"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 z-50 w-screen h-screen bg-obsidian-bg flex flex-col"
           >
             {panelBody}
           </motion.div>
@@ -938,7 +961,9 @@ const DifferentialCategoryCard: React.FC<DifferentialCategoryCardProps> = ({
               </p>
             )}
             {item.distinguishingTest && (
-              <p className={`${ty.meta} font-medium text-emerald-700 dark:text-emerald-300`}>
+              <p
+                className={`${ty.meta} font-medium text-emerald-700 dark:text-emerald-300`}
+              >
                 Next Test: {item.distinguishingTest}
               </p>
             )}
