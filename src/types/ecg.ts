@@ -16,6 +16,7 @@ export type ViewMode = '1-lead' | '12-lead';
 export type InputMode = 'live' | 'upload';
 export type ThemeMode = 'dark' | 'light';
 export type ClinicalSeverity = 'normal' | 'borderline' | 'critical';
+export type LiveDeviceStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
 export type AgeUnit = 'years' | 'months';
 export type BiologicalSex = 'Male' | 'Female';
@@ -94,13 +95,22 @@ export interface ClinicalTelemetry {
 
 export interface ParsedEcgRecording {
   fileName: string;
-  format: 'hl7-aecg' | 'ge-muse' | 'philips-xml' | 'generic-xml' | 'csv' | 'json';
+  format:
+    | 'hl7-aecg'
+    | 'ge-muse'
+    | 'philips-xml'
+    | 'generic-xml'
+    | 'csv'
+    | 'json'
+    | 'findings-only';
+  hasWaveformData: boolean;
   samplingRateHz: number;
   durationSec: number;
   leads: Partial<Record<LeadName, Float32Array>>;
   availableLeads: LeadName[];
   primaryLead: LeadName;
   xmlDiagnoses: string[];
+  rawReportText?: string;
   telemetry: ClinicalTelemetry;
 }
 
