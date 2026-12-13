@@ -48,7 +48,7 @@ export interface ContextEntryItem {
   label: string;
   category?: string;
   ecgEffect?: string;
-  qualifier?: string; // Dosage, severity, pacing mode, or timing
+  qualifier?: string;
 }
 
 export interface CiedContext {
@@ -59,14 +59,11 @@ export interface CiedContext {
 }
 
 export interface PatientContext {
-  // Demographics & Baseline
   age: number;
   ageUnit: AgeUnit;
   sex: BiologicalSex;
   baselineEcgNotes: string;
   baselineQtcMs: number | null;
-
-  // Comprehensive ECG-Influencing Clinical Domains (Autotyped + Quick-Select)
   acutePresentations: ContextEntryItem[];
   cardiovascularDiseases: ContextEntryItem[];
   arrhythmiasAndConduction: ContextEntryItem[];
@@ -76,8 +73,6 @@ export interface PatientContext {
   electrolyteAndMetabolic: ContextEntryItem[];
   systemicAndPhysiologic: ContextEntryItem[];
   familyHistory: ContextEntryItem[];
-
-  // Acquisition Calibration
   paperSpeed: PaperSpeed;
   gain: GainCalibration;
 }
@@ -156,14 +151,24 @@ export interface RagEvidenceSource {
   snippet: string;
 }
 
+export interface SignalPredictionItem {
+  label: string;
+  probability: number;
+}
+
 export interface EcgAgentReport {
   generatedAtIso: string;
-  source: 'rag-online-ai' | 'rag-offline-engine';
+  source: 'cloud-backend' | 'cloud-direct-ai' | 'cloud-fallback';
+  reasoningEngine: string;
   ragCasesIndexedLabel: string;
   overallSeverity: ClinicalSeverity;
   primaryImpression: string;
-  diagnosticConfidence: 'High' | 'Moderate — Multi-Differential' | 'Uncertain — Broad DDx';
+  diagnosticConfidence:
+    | 'High'
+    | 'Moderate — Multi-Differential'
+    | 'Uncertain — Broad DDx';
   systematic: SystematicEcgBreakdown;
+  signalPredictions?: SignalPredictionItem[];
   contextCrossReferences: EcgAgentFinding[];
   categorizedDifferentials: CategorizedDifferentials;
   treatmentRecommendations: TreatmentRecommendations;
