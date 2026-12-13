@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any, Dict, List, Tuple
 import httpx
 
@@ -9,7 +10,7 @@ MEDICAL_LLM_SYSTEM_PROMPT = """You are the Cloud Clinical Reasoning Engine for L
 You receive pre-computed, verified outputs from a decoupled Diagnostic Engine:
 1) Signal Classifier probabilities,
 2) Deterministic Signal-Processing ECG measurements (HR, PR, QRS, QT, QTc Bazett/Fridericia, RR irregularity CV/pNN50, QRS axis),
-3) Structured Patient Context (medications, electrolytes, CIEDs, history, acute symptoms), and
+3) Structured Patient Context (medications, electrolytes, CIEDs, history, acute symptoms) to provide clinical perspective, and
 4) Retrieved Evidence from NCBI PubMed and ACC/AHA/ESC cardiology guidelines.
 
 Do NOT contradict the measured intervals or arrhythmia irregularity metrics provided by the signal-processing layer.
@@ -22,6 +23,19 @@ contextCrossReferences ([{category, severity, title, detail}]),
 categorizedDifferentials ({mostLikely: [{condition, probabilityNote, supportingFeatures, distinguishingTest}], mustNotMiss: [...], lessLikely: [...]}),
 treatmentRecommendations ({pharmacotherapy: [{drugOrAgent, regimenAndDosage, guidelineSource, cautions}], interventionalOrSurgical: [string], lifestyleAndMonitoring: [string], protocolStandardsCited: [string]}),
 redFlags ([string])."""
+
+
+def _parse_json_safe(raw_text: str) -> Dict[str, Any]:
+    cleaned = re.sub(r"^```(?:json)?\s*", "", raw_text.strip(), flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+    try:
+        return json.loads(cleaned)
+    except Exception:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start != -1 and end > start:
+            return json.loads(cleaned[start : end + 1])
+        raise
 
 
 def _candidate_providers(
@@ -97,7 +111,6 @@ async def run_cloud_clinical_suggestions(
                     json={
                         "model": model,
                         "temperature": 0.1,
-                        "response_format": {"type": "json_object"},
                         "messages": [
                             {
                                 "role": "system",
@@ -118,7 +131,7 @@ async def run_cloud_clinical_suggestions(
                 )
                 if resp.status_code == 200:
                     content = resp.json()["choices"][0]["message"]["content"]
-                    data = json.loads(content)
+                    data = _parse_json_safe(content)
                     if isinstance(data.get("suggestions"), list):
                         return data["suggestions"][:4]
         except Exception:
@@ -156,7 +169,6 @@ async def run_cloud_medical_reasoning(
                     json={
                         "model": model,
                         "temperature": 0.15,
-                        "response_format": {"type": "json_object"},
                         "messages": [
                             {"role": "system", "content": MEDICAL_LLM_SYSTEM_PROMPT},
                             {"role": "user", "content": payload_str},
@@ -165,13 +177,12 @@ async def run_cloud_medical_reasoning(
                 )
                 if resp.status_code == 200:
                     content = resp.json()["choices"][0]["message"]["content"]
-                    parsed = json.loads(content)
+                    parsed = _parse_json_safe(content)
                     parsed["reasoningEngine"] = f"Cloud AI ({model})"
                     return parsed
         except Exception:
             continue
 
-    # Safe deterministic clinical fallback preserving signal-detected arrhythmias
     hr = measurements["heartRateBpm"]
     pr = measurements["prIntervalMs"]
     qrs = measurements["qrsDurationMs"]
@@ -202,7 +213,7 @@ async def run_cloud_medical_reasoning(
     )
 
     return {
-        "reasoningEngine": "Cloud Guideline Synthesizer (API Quota Fallback)",
+        "reasoningEngine": "Cloud Guideline Synthesizer (Add AI Key for Full LLM)",
         "overallSeverity": overall_severity,
         "diagnosticConfidence": (
             "Moderate — Multi-Differential"
