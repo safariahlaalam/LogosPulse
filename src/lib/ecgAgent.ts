@@ -7,17 +7,18 @@ import {
   EcgAgentReport,
   MedicationProtocolItem,
   OntologyDomain,
+  ParsedEcgRecording,
   PatientContext,
   RagEvidenceSource,
   SignalPredictionItem,
   TreatmentRecommendations,
 } from '../types/ecg';
-import { getComputeEndpoint } from './runtime';
+import { getComputeEndpoint, IS_DESKTOP } from './runtime';
 import { retrieveClinicalRagEvidence } from './clinicalRag';
 
 export const AI_CONFIG_STORAGE_KEY = 'logospulse.cloudAiConfig.v3';
 
-const CLOUD_REQUEST_TIMEOUT_MS = 55000; // Accommodates Render Free Tier cold starts
+const CLOUD_REQUEST_TIMEOUT_MS = 55000;
 
 export interface AiProviderConfig {
   baseUrl: string;
@@ -119,9 +120,26 @@ export function buildEcgAgentPayload(
   };
 }
 
+function serializeWaveformForApi(recording?: ParsedEcgRecording | null) {
+  if (!recording) return undefined;
+  const maxSamples = Math.min(5000, recording.samplingRateHz * 10);
+  const leads: Record<string, number[]> = {};
+  for (const lead of recording.availableLeads) {
+    const arr = recording.leads[lead];
+    if (!arr || arr.length < 10) continue;
+    leads[lead] = Array.from(arr.slice(0, maxSamples), (v) =>
+      Number(v.toFixed(4))
+    );
+  }
+  return {
+    leads,
+    samplingRateHz: recording.samplingRateHz,
+  };
+}
+
 /**
  * 100% Cloud AI-enhanced clinical autotyping:
- * 1) Uses the Render Cloud Backend (/api/clinical/suggest) so keys stay server-side,
+ * 1) Uses the Cloud Backend (/api/clinical/suggest) so keys stay server-side,
  * 2) Falls back to direct free-tier Cloud LLM API if a client key is configured.
  */
 export async function fetchAiClinicalSuggestions(
@@ -130,6 +148,7 @@ export async function fetchAiClinicalSuggestions(
 ): Promise<ClinicalOntologyItem[]> {
   const config = loadAiProviderConfig();
   const computeBase = getComputeEndpoint();
+  const canCallApi = Boolean(computeBase) || !IS_DESKTOP;
 
   const mapSuggestions = (
     raw: Array<{
@@ -151,8 +170,8 @@ export async function fetchAiClinicalSuggestions(
         defaultDoseHint: s.defaultDoseHint?.trim() || undefined,
       }));
 
-  // Route 1: Render Cloud API Gateway
-  if (computeBase) {
+  // Route 1: Cloud API Gateway
+  if (canCallApi) {
     try {
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 8000);
@@ -350,235 +369,9 @@ function normalizeParsedReport(
         : '12-Lead ECG Interpretation Complete',
     systematic: {
       rate: String(sys.rate ?? 'See telemetry'),
-      rhythm: String(sys.rhythm ?? 'Sinus rhythm'),
+      rhythm: String(sys.rhythm ?? 'See signal analysis'),
       axis: String(sys.axis ?? 'Normal frontal QRS axis (+30° to +60°)'),
-      pWave: String(sys.pWave ?? 'Upright in I, II, aVF; inverted in aVR'),
+      pWave: String(sys.pWave ?? 'Evaluated against rhythm classification'),
       prInterval: String(sys.prInterval ?? 'Within reference limits'),
-      qrsComplex: String(sys.qrsComplex ?? 'Normal duration and progression'),
-      stSegment: String(sys.stSegment ?? 'Isoelectric baseline'),
-      tWave: String(sys.tWave ?? 'Concordant upright T-waves'),
-      qtcInterval: String(sys.qtcInterval ?? 'Corrected QT evaluated'),
-    },
-    signalPredictions,
-    contextCrossReferences: Array.isArray(raw.contextCrossReferences)
-      ? (raw.contextCrossReferences as EcgAgentFinding[])
-      : [],
-    categorizedDifferentials,
-    treatmentRecommendations,
-    redFlags: Array.isArray(raw.redFlags) ? raw.redFlags.map(String) : [],
-    ragEvidence: resolvedEvidence,
-    disclaimer: CLINICAL_DISCLAIMER,
-  };
-}
-
-/**
- * 100% Cloud Free-Tier ECG Interpretation Orchestrator:
- * Step 1: Single round-trip to Render Cloud FastAPI (/api/ecg/interpret)
- *         (Signal Classifier -> SciPy Measurements -> PubMed/Guideline RAG -> Cloud Free LLM).
- * Step 2: Direct Free-Tier Cloud LLM API (Gemini / Groq / OpenRouter) + Direct PubMed Cloud RAG
- *         if Render backend is unreachable and a client API key is configured.
- * Step 3: Safe non-crashing cloud-unavailable summary prompting Cloud API verification.
- */
-export async function runEcgInterpretationAgent(
-  patientContext: PatientContext,
-  telemetry: ClinicalTelemetry,
-  sourceLabel: string
-): Promise<EcgAgentReport> {
-  const config = loadAiProviderConfig();
-  const computeBase = getComputeEndpoint();
-
-  // Step 1: Primary 100% Cloud Backend Pipeline (Render Free Tier)
-  if (computeBase) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(
-        () => controller.abort(),
-        CLOUD_REQUEST_TIMEOUT_MS
-      );
-
-      const res = await fetch(`${computeBase}/api/ecg/interpret`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sourceLabel,
-          telemetry,
-          patientContext,
-          llmConfig: config.apiKey.trim()
-            ? {
-                baseUrl: config.baseUrl.trim(),
-                apiKey: config.apiKey.trim(),
-                model: config.model.trim(),
-              }
-            : undefined,
-        }),
-        signal: controller.signal,
-      });
-      window.clearTimeout(timeoutId);
-
-      if (res.ok) {
-        const json = (await res.json()) as Record<string, unknown>;
-        return normalizeParsedReport(
-          json,
-          'cloud-backend',
-          `Render Cloud AI (${config.model})`,
-          'Cloud PubMed + ACC/AHA/ESC Guidelines RAG',
-          [],
-          telemetry.severity
-        );
-      }
-    } catch (err) {
-      console.warn('[LogosPulse Cloud] Render backend unreachable, trying direct Cloud AI:', err);
-    }
-  }
-
-  // Step 2: Direct Cloud PubMed RAG + Direct Free-Tier Cloud LLM API
-  const ragResult = await retrieveClinicalRagEvidence(patientContext, telemetry);
-
-  if (config.apiKey.trim().length > 0) {
-    try {
-      const endpoint = `${config.baseUrl.replace(/\/$/, '')}/chat/completions`;
-      const modelId = config.model.trim() || DEFAULT_AI_PROVIDER_CONFIG.model;
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${config.apiKey.trim()}`,
-        },
-        body: JSON.stringify({
-          model: modelId,
-          temperature: 0.15,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: SYSTEM_ECG_CLINICAL_PROMPT },
-            {
-              role: 'user',
-              content: JSON.stringify({
-                sourceLabel,
-                telemetry,
-                patientContext,
-                retrievedRagEvidence: ragResult.sources,
-              }),
-            },
-          ],
-        }),
-      });
-
-      if (response.ok) {
-        const data = (await response.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        const content = data.choices?.[0]?.message?.content;
-        if (content) {
-          const parsed = JSON.parse(content) as Record<string, unknown>;
-          return normalizeParsedReport(
-            parsed,
-            'cloud-direct-ai',
-            `Direct Cloud AI (${modelId})`,
-            ragResult.corpusSummary,
-            ragResult.sources,
-            telemetry.severity
-          );
-        }
-      }
-    } catch (err) {
-      console.warn('[LogosPulse Cloud] Direct Cloud LLM request failed:', err);
-    }
-  }
-
-  // Step 3: Safe fallback payload if cloud endpoints are unreachable or keys not yet configured
-  return buildCloudUnavailableFallback(
-    patientContext,
-    telemetry,
-    ragResult.corpusSummary,
-    ragResult.sources
-  );
-}
-
-function buildCloudUnavailableFallback(
-  ctx: PatientContext,
-  tel: ClinicalTelemetry,
-  ragSummary: string,
-  ragEvidence: RagEvidenceSource[]
-): EcgAgentReport {
-  const crossRefs: EcgAgentFinding[] = [];
-  const redFlags: string[] = [];
-
-  if (ctx.activeMedications.length > 0) {
-    crossRefs.push({
-      category: 'Medication',
-      severity: tel.qtcBazettMs >= 470 ? 'critical' : 'borderline',
-      title: `Active Medications (${ctx.activeMedications.length})`,
-      detail: `${ctx.activeMedications.map((m) => m.label).join(', ')} — connect Cloud API key or Render URL in ⚙ for full pharmacokinetic synthesis.`,
-    });
-  }
-
-  if (tel.qtcBazettMs >= 500) {
-    redFlags.push(
-      `Critical QTc prolongation (${tel.qtcBazettMs} ms) — immediate Torsades de Pointes risk.`
-    );
-  }
-
-  const pharmacotherapy: MedicationProtocolItem[] = [
-    {
-      drugOrAgent: 'Configure Free-Tier Cloud AI Key (Gemini / Groq / OpenRouter)',
-      regimenAndDosage:
-        'Open ⚙ Cloud Settings above to enter your Render Cloud API URL or a free Gemini/Groq API key for full clinical reasoning.',
-      guidelineSource: 'LogosPulse Cloud Free-Tier Setup',
-      cautions: 'Telemetry intervals shown above remain live while cloud reasoning connects.',
-    },
-  ];
-
-  return {
-    generatedAtIso: new Date().toISOString(),
-    source: 'cloud-fallback',
-    reasoningEngine: 'Cloud Connection Required (Check ⚙ Settings)',
-    ragCasesIndexedLabel: ragSummary,
-    overallSeverity: tel.severity,
-    diagnosticConfidence: 'Moderate — Multi-Differential',
-    primaryImpression: `${tel.rhythmLabel} (${tel.heartRateBpm} BPM · QTc ${tel.qtcBazettMs} ms)`,
-    systematic: {
-      rate: `${tel.heartRateBpm} BPM`,
-      rhythm: tel.rhythmLabel,
-      axis: 'Awaiting cloud signal-processing engine',
-      pWave: 'Awaiting cloud signal-processing engine',
-      prInterval: `${tel.prIntervalMs} ms`,
-      qrsComplex: `${tel.qrsDurationMs} ms`,
-      stSegment: 'Correlate with acute presentation & baseline',
-      tWave: 'Correlate with serum electrolytes & ischemia screen',
-      qtcInterval: `${tel.qtIntervalMs} ms raw / ${tel.qtcBazettMs} ms (Bazett)`,
-    },
-    contextCrossReferences: crossRefs,
-    categorizedDifferentials: {
-      mostLikely: [
-        {
-          condition: tel.rhythmLabel,
-          probabilityNote: 'Preliminary telemetry match',
-          supportingFeatures: `HR ${tel.heartRateBpm} BPM, PR ${tel.prIntervalMs} ms, QRS ${tel.qrsDurationMs} ms, QTc ${tel.qtcBazettMs} ms.`,
-          distinguishingTest: 'Connect Render Cloud API or Free Cloud LLM key for full 3-tier synthesis.',
-        },
-      ],
-      mustNotMiss: [
-        {
-          condition: 'Acute Coronary Occlusion / Electrolyte Crisis / Torsades Risk',
-          probabilityNote: 'High-acuity exclusion diagnosis',
-          supportingFeatures: 'Verify ST-segment, T-wave, and QTc evolution serially.',
-          distinguishingTest: 'Serial 12-lead ECGs q15m, hs-Troponin, K+/Mg2+/Ca2+.',
-        },
-      ],
-      lessLikely: [],
-    },
-    treatmentRecommendations: {
-      pharmacotherapy,
-      interventionalOrSurgical: [
-        'Follow ACC/AHA/ESC emergency pathways immediately if high-acuity symptoms or STEMI criteria are present.',
-      ],
-      lifestyleAndMonitoring: [
-        'Click ⚙ in the top-right of this panel to verify your free Render backend URL or Gemini/Groq API key.',
-      ],
-      protocolStandardsCited: ['ACC/AHA/ESC Clinical Practice Guidelines'],
-    },
-    redFlags,
-    ragEvidence,
-    disclaimer: CLINICAL_DISCLAIMER,
-  };
-}
+      qrsComplex: String(sys.qrsComplex ?? 'Evaluated for duration and morphology'),
+      stSegment: String(sys.st
