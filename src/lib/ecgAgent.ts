@@ -5,6 +5,7 @@ import {
   ClinicalTelemetry,
   EcgAgentFinding,
   EcgAgentReport,
+  MedicationProtocolItem,
   OntologyDomain,
   PatientContext,
   RagEvidenceSource,
@@ -422,6 +423,10 @@ function buildOfflineRagClinicalReport(
     .join(' ')
     .toLowerCase();
 
+  const isPaced =
+    ctx.cied.deviceType !== 'None' &&
+    !ctx.cied.deviceType.toLowerCase().includes('loop recorder');
+
   if (ctx.activeMedications.length > 0) {
     const medList = ctx.activeMedications
       .map((m) => (m.qualifier ? `${m.label} (${m.qualifier})` : m.label))
@@ -448,7 +453,8 @@ function buildOfflineRagClinicalReport(
       category: 'Electrolyte',
       severity: allText.includes('hyperkalemia') ? 'critical' : 'borderline',
       title: `Electrolyte Factors: ${ctx.electrolyteAndMetabolic.map((e) => e.label).join(', ')}`,
-      detail: 'Correlate T-wave morphology, U-waves, QRS width, and QTc with stat serum K+, Mg2+, and ionized Ca2+.',
+      detail:
+        'Correlate T-wave morphology, U-waves, QRS width, and QTc with stat serum K+, Mg2+, and ionized Ca2+.',
     });
   }
 
@@ -485,13 +491,19 @@ function buildOfflineRagClinicalReport(
   const isHyperK = allText.includes('hyperkalemia');
 
   if (isCriticalQt) {
-    redFlags.push(`Critical QTc prolongation (${tel.qtcBazettMs} ms) — immediate Torsades de Pointes risk.`);
+    redFlags.push(
+      `Critical QTc prolongation (${tel.qtcBazettMs} ms) — immediate Torsades de Pointes risk.`
+    );
   }
   if (isAcsContext) {
-    redFlags.push('Acute Chest Pain / ACS context — obtain serial 12-lead ECGs q15m and high-sensitivity troponin.');
+    redFlags.push(
+      'Acute Chest Pain / ACS context — obtain serial 12-lead ECGs q15m and high-sensitivity troponin.'
+    );
   }
   if (isHyperK) {
-    redFlags.push('Hyperkalemia flagged — stabilize myocardium immediately if QRS widens or T-waves peak.');
+    redFlags.push(
+      'Hyperkalemia flagged — stabilize myocardium immediately if QRS widens or T-waves peak.'
+    );
   }
 
   // 3-Category Differential Diagnosis
@@ -528,7 +540,8 @@ function buildOfflineRagClinicalReport(
     ],
     lessLikely: [
       {
-        condition: 'Benign Early Repolarization / Physiological Vagal Variant / Lead Placement Artifact',
+        condition:
+          'Benign Early Repolarization / Physiological Vagal Variant / Lead Placement Artifact',
         probabilityNote: 'Secondary / exclusion diagnosis after ruling out acute pathology',
         supportingFeatures:
           'Notched J-point elevation in young/athletic patients or limb-lead reversal patterns.',
@@ -539,7 +552,7 @@ function buildOfflineRagClinicalReport(
   };
 
   // Latest FDA-Approved & ACC/AHA/ESC Guideline Treatment Recommendations
-  const pharmacotherapy = [];
+  const pharmacotherapy: MedicationProtocolItem[] = [];
   const interventionalOrSurgical: string[] = [];
   const lifestyleAndMonitoring: string[] = [
     'Maintain serum potassium 4.0–4.5 mEq/L and serum magnesium >2.0 mg/dL to stabilize cardiac repolarization.',
@@ -553,7 +566,8 @@ function buildOfflineRagClinicalReport(
       regimenAndDosage:
         '2 g IV bolus over 10–15 min (may repeat 2 g IV if ectopy persists), followed by 0.5–1 g/hr infusion as needed.',
       guidelineSource: 'AHA/ACC/HRS Ventricular Arrhythmia Guideline (Class I)',
-      cautions: 'Monitor deep tendon reflexes and serum Mg2+ in severe renal impairment (CKD/ESRD).',
+      cautions:
+        'Monitor deep tendon reflexes and serum Mg2+ in severe renal impairment (CKD/ESRD).',
     });
     interventionalOrSurgical.push(
       'Temporary transvenous overdrive pacing (target 90–110 bpm) or IV Isoproterenol (2–10 mcg/min) if recurrent pause-dependent Torsades occurs without congenital LQTS.'
@@ -564,7 +578,8 @@ function buildOfflineRagClinicalReport(
     pharmacotherapy.push(
       {
         drugOrAgent: 'Calcium Gluconate 10% (Membrane Stabilization)',
-        regimenAndDosage: '1,000–3,000 mg (10–30 mL of 10% solution) IV over 2–5 min under continuous ECG monitoring.',
+        regimenAndDosage:
+          '1,000–3,000 mg (10–30 mL of 10% solution) IV over 2–5 min under continuous ECG monitoring.',
         guidelineSource: 'AHA ACLS & KDIGO Electrolyte Protocol',
         cautions: 'Does not lower serum K+; repeat dose after 5 min if QRS widening persists.',
       },
@@ -573,7 +588,8 @@ function buildOfflineRagClinicalReport(
         regimenAndDosage:
           'Regular Insulin 5–10 units IV with Dextrose 50% 25–50 g IV; Lokelma 10 g PO TID up to 48h (FDA-approved K+ binder).',
         guidelineSource: 'FDA Approved Labeling / KDIGO',
-        cautions: 'Monitor capillary blood glucose hourly for 4–6h to prevent delayed hypoglycemia.',
+        cautions:
+          'Monitor capillary blood glucose hourly for 4–6h to prevent delayed hypoglycemia.',
       }
     );
     interventionalOrSurgical.push(
@@ -609,7 +625,8 @@ function buildOfflineRagClinicalReport(
       regimenAndDosage:
         'No emergent empiric antiarrhythmic indicated for stable baseline intervals; optimize background GDMT per underlying etiology.',
       guidelineSource: 'ACC/AHA/ESC Clinical Practice Standards',
-      cautions: 'Link an AI API key in ⚙ above for patient-specific narrative synthesis over your full RAG corpus.',
+      cautions:
+        'Link an AI API key in ⚙ above for patient-specific narrative synthesis over your full RAG corpus.',
     });
   }
 
