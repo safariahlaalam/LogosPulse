@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BrainCircuit,
@@ -74,12 +74,10 @@ export function App() {
   const [agentExpanded, setAgentExpanded] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
 
-  // Patient History augments AI perspective ONLY (never modifies ECG waveform)
   const [patientContext, setPatientContext] = useState<PatientContext>(() =>
     loadPersistedPatientContext()
   );
 
-  // Objective ECG sources: uploaded static file OR live USB/Serial device
   const [parsedRecording, setParsedRecording] =
     useState<ParsedEcgRecording | null>(null);
   const [deviceStatus, setDeviceStatus] =
@@ -116,7 +114,6 @@ export function App() {
     };
   }, []);
 
-  // Periodically compute live HR / RR irregularity / snapshot from plugged-in ECG device
   useEffect(() => {
     if (deviceStatus !== 'connected') return;
     const timer = window.setInterval(() => {
@@ -127,7 +124,6 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [deviceStatus]);
 
-  // Cleanup serial port on unmount
   useEffect(() => {
     return () => {
       void serialConnectorRef.current?.disconnect();
@@ -137,7 +133,6 @@ export function App() {
   const isDeviceConnected = deviceStatus === 'connected';
   const activeRecording = isDeviceConnected ? liveDeviceRecording : parsedRecording;
 
-  // Objective ECG telemetry comes ONLY from live device or uploaded file (never Patient History)
   const telemetry = useMemo<ClinicalTelemetry>(() => {
     if (isDeviceConnected && liveDeviceRecording) {
       return liveDeviceRecording.telemetry;
@@ -208,7 +203,6 @@ export function App() {
     setSweepResetToken((n) => n + 1);
   };
 
-  // Uploading a file immediately updates the animated 12-lead ECG AND triggers AI analysis
   const handleRecordingParsed = async (recording: ParsedEcgRecording) => {
     if (isDeviceConnected) {
       await serialConnectorRef.current?.disconnect();
@@ -225,7 +219,7 @@ export function App() {
     setInputMode('live');
     setIsPlaying(true);
     setSweepResetToken((n) => n + 1);
-    setAgentOpen(true); // Automatically run Python + PubMed RAG + AI on the uploaded ECG
+    setAgentOpen(true);
   };
 
   return (
