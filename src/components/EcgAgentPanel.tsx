@@ -19,6 +19,8 @@ import {
   Scissors,
   Settings2,
   ShieldAlert,
+  Type,
+  UserCheck,
   X,
 } from 'lucide-react';
 import {
@@ -35,6 +37,7 @@ import {
   runEcgInterpretationAgent,
   saveAiProviderConfig,
 } from '../lib/ecgAgent';
+import { countActiveContextFactors } from '../utils/patientContextSchema';
 import { getComputeEndpoint, saveCloudEndpoint } from '../lib/runtime';
 
 interface EcgAgentPanelProps {
@@ -50,6 +53,7 @@ interface EcgAgentPanelProps {
 }
 
 type AgentTab = 'overview' | 'differentials' | 'treatment' | 'details';
+type TextScale = 'normal' | 'large' | 'xl';
 type FreeCloudPreset =
   | 'gemini-free'
   | 'gemini-4'
@@ -64,10 +68,10 @@ const PRESET_LABELS: Record<FreeCloudPreset, string> = {
 };
 
 const TABS: Array<{ id: AgentTab; label: string }> = [
-  { id: 'overview', label: 'Overview' },
+  { id: 'overview', label: 'Diagnosis & Overview' },
   { id: 'differentials', label: 'Differentials' },
-  { id: 'treatment', label: 'Treatment' },
-  { id: 'details', label: '9-Step & RAG' },
+  { id: 'treatment', label: 'Treatment & Meds' },
+  { id: 'details', label: '9-Step & PubMed RAG' },
 ];
 
 export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
@@ -83,6 +87,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
 }) => {
   const [report, setReport] = useState<EcgAgentReport | null>(null);
   const [activeTab, setActiveTab] = useState<AgentTab>('overview');
+  const [textScale, setTextScale] = useState<TextScale>('normal');
   const [isLoading, setIsLoading] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -90,6 +95,11 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
   const [aiConfig, setAiConfig] = useState<AiProviderConfig>(() =>
     loadAiProviderConfig()
   );
+
+  // Automatically switch to Large letters when expanded for effortless clinical reading
+  useEffect(() => {
+    setTextScale(isExpanded ? 'large' : 'normal');
+  }, [isExpanded]);
 
   const runAnalysis = async () => {
     setIsLoading(true);
@@ -112,7 +122,6 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, patientContext, telemetry, sourceLabel, recording]);
 
-  // Press Escape to return directly to the main ECG interface when expanded
   useEffect(() => {
     if (!isExpanded) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -174,6 +183,43 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
     }
   };
 
+  const cycleTextScale = () => {
+    setTextScale((prev) =>
+      prev === 'normal' ? 'large' : prev === 'large' ? 'xl' : 'normal'
+    );
+  };
+
+  // Typography scale tokens so expanded reading is genuinely large and effortless
+  const ty = {
+    normal: {
+      headline: 'text-base font-semibold leading-snug',
+      sectionTitle: 'text-xs font-semibold',
+      cardTitle: 'text-xs font-semibold',
+      body: 'text-xs leading-relaxed',
+      meta: 'text-[11px]',
+      tab: 'text-xs',
+      pad: 'p-4',
+    },
+    large: {
+      headline: 'text-2xl font-bold leading-snug',
+      sectionTitle: 'text-base font-semibold',
+      cardTitle: 'text-base font-semibold',
+      body: 'text-base leading-relaxed',
+      meta: 'text-sm',
+      tab: 'text-sm',
+      pad: 'p-5',
+    },
+    xl: {
+      headline: 'text-3xl font-bold leading-tight',
+      sectionTitle: 'text-lg font-semibold',
+      cardTitle: 'text-lg font-semibold',
+      body: 'text-lg leading-relaxed',
+      meta: 'text-base',
+      tab: 'text-base',
+      pad: 'p-6',
+    },
+  }[textScale];
+
   const severityBadge = {
     normal:
       'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/35',
@@ -185,25 +231,26 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
 
   const isCloudConnected =
     report?.source === 'cloud-backend' || report?.source === 'cloud-direct-ai';
+  const contextCount = countActiveContextFactors(patientContext);
 
   const panelBody = (
     <div
       className={`h-full bg-obsidian-card flex flex-col overflow-hidden ${
         isExpanded
           ? 'w-full'
-          : 'w-[420px] border border-obsidian-border rounded-2xl shadow-sm'
+          : 'w-[430px] border border-obsidian-border rounded-2xl shadow-sm'
       }`}
     >
       {/* Header */}
       <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-3 border-b border-obsidian-border">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-3 min-w-0">
           {isExpanded ? (
             <button
               type="button"
               onClick={onReturnToMain}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors shadow-sm"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold transition-colors shadow-sm shrink-0"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-4 h-4" />
               Return to ECG
             </button>
           ) : (
@@ -211,29 +258,47 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
           )}
 
           <div className="min-w-0">
-            <h2 className="text-xs font-semibold text-alabaster truncate">
-              AI Clinical Assistant
+            <h2
+              className={`${
+                isExpanded ? 'text-base' : 'text-xs'
+              } font-semibold text-alabaster truncate`}
+            >
+              AI ECG Clinical Report
             </h2>
             {isExpanded && (
-              <p className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400 truncate">
-                {sourceLabel} · HR {telemetry.heartRateBpm} BPM · QTc {telemetry.qtcBazettMs} ms
+              <p className="text-xs font-mono-tabular text-slate-500 dark:text-slate-400 truncate">
+                {sourceLabel} · HR {telemetry.heartRateBpm} BPM · QTc{' '}
+                {telemetry.qtcBazettMs} ms
               </p>
             )}
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Font Size Switcher for Doctor Readability */}
+          <button
+            type="button"
+            onClick={cycleTextScale}
+            title="Change Reading Text Size (Normal / Large / XL)"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-obsidian-border bg-obsidian-bg hover:bg-obsidian-elevated text-xs font-medium text-alabaster transition-colors"
+          >
+            <Type className="w-3.5 h-3.5 text-emerald-500" />
+            <span className="uppercase font-mono-tabular text-[11px]">
+              {textScale === 'normal' ? 'A' : textScale === 'large' ? 'A+' : 'A++'}
+            </span>
+          </button>
+
           <span
-            className={`hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-mono-tabular ${
+            className={`hidden sm:inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-mono-tabular ${
               isCloudConnected
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
                 : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
             }`}
           >
             {isCloudConnected ? (
-              <Cloud className="w-3 h-3" />
+              <Cloud className="w-3.5 h-3.5" />
             ) : (
-              <CloudAlert className="w-3 h-3" />
+              <CloudAlert className="w-3.5 h-3.5" />
             )}
             {isCloudConnected ? 'Cloud' : 'Setup'}
           </span>
@@ -241,13 +306,20 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
           <button
             type="button"
             onClick={onToggleExpand}
-            title={isExpanded ? 'Dock to Sidebar' : 'Expand Full Screen'}
-            className="p-1.5 rounded-lg text-slate-500 hover:text-alabaster hover:bg-obsidian-elevated transition-colors"
+            title={isExpanded ? 'Dock to Sidebar' : 'Expand Full Screen for Large Reading'}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+              isExpanded
+                ? 'border-obsidian-border bg-obsidian-bg text-slate-500 hover:text-alabaster'
+                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+            }`}
           >
             {isExpanded ? (
               <Minimize2 className="w-4 h-4" />
             ) : (
-              <Maximize2 className="w-3.5 h-3.5" />
+              <>
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>Expand</span>
+              </>
             )}
           </button>
 
@@ -261,7 +333,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                 : 'text-slate-500 hover:text-alabaster hover:bg-obsidian-elevated'
             }`}
           >
-            <Settings2 className="w-3.5 h-3.5" />
+            <Settings2 className="w-4 h-4" />
           </button>
 
           <button
@@ -271,9 +343,9 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
             className="p-1.5 rounded-lg text-slate-500 hover:text-alabaster hover:bg-obsidian-elevated transition-colors"
           >
             {copiedPrompt ? (
-              <Check className="w-3.5 h-3.5 text-emerald-500" />
+              <Check className="w-4 h-4 text-emerald-500" />
             ) : (
-              <Copy className="w-3.5 h-3.5" />
+              <Copy className="w-4 h-4" />
             )}
           </button>
 
@@ -284,7 +356,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
             title="Re-analyze"
             className="p-1.5 rounded-lg text-slate-500 hover:text-alabaster hover:bg-obsidian-elevated transition-colors"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
 
           {!isExpanded && (
@@ -389,11 +461,36 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
         </form>
       )}
 
-      {/* Clean Tab Navigation */}
-      <div className="shrink-0 px-4 pt-3 pb-2 border-b border-obsidian-border/70">
+      {/* Active Reasoning Pipeline Bar + Tabs */}
+      <div className="shrink-0 px-4 pt-3 pb-2.5 border-b border-obsidian-border/70 space-y-2.5">
+        {isExpanded && (
+          <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-obsidian-bg border border-obsidian-border text-alabaster">
+              <Activity className="w-3.5 h-3.5 text-emerald-500" />
+              ECG Signal: <strong className="font-medium">{sourceLabel}</strong>
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-obsidian-bg border border-obsidian-border text-alabaster">
+              <UserCheck className="w-3.5 h-3.5 text-sky-500" />
+              Patient History Perspective:{' '}
+              <strong className="font-medium">
+                {patientContext.age}
+                {patientContext.ageUnit === 'years' ? 'y' : 'm'} {patientContext.sex} ·{' '}
+                {contextCount} clinical factor{contextCount === 1 ? '' : 's'}
+              </strong>
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-obsidian-bg border border-obsidian-border text-alabaster">
+              <Database className="w-3.5 h-3.5 text-violet-500" />
+              PubMed RAG:{' '}
+              <strong className="font-medium">
+                {report?.ragEvidence.length ?? 0} references
+              </strong>
+            </span>
+          </div>
+        )}
+
         <div
           className={`flex items-center gap-1 bg-obsidian-bg p-1 rounded-xl border border-obsidian-border ${
-            isExpanded ? 'max-w-xl mx-auto' : ''
+            isExpanded ? 'max-w-3xl mx-auto' : ''
           }`}
         >
           {TABS.map((tab) => {
@@ -403,7 +500,9 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium transition-all ${
+                className={`flex-1 py-2 px-2.5 rounded-lg font-medium transition-all ${
+                  ty.tab
+                } ${
                   active
                     ? 'bg-obsidian-card text-alabaster shadow-sm border border-obsidian-border/80'
                     : 'text-slate-500 hover:text-alabaster'
@@ -416,58 +515,68 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
         </div>
       </div>
 
-      {/* Scrollable Content Area */}
+      {/* Scrollable Report Content */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         {!report ? (
-          <div className="h-full flex flex-col items-center justify-center text-center py-12 space-y-2">
-            <RefreshCw className="w-5 h-5 text-emerald-500 animate-spin" />
-            <p className="text-xs font-medium text-alabaster">
-              Interpreting ECG waveform...
+          <div className="h-full flex flex-col items-center justify-center text-center py-12 space-y-3">
+            <RefreshCw className="w-6 h-6 text-emerald-500 animate-spin" />
+            <p className={`${ty.cardTitle} text-alabaster`}>
+              Synthesizing Python ECG Analysis + Patient History + PubMed RAG...
             </p>
           </div>
         ) : (
-          <div className={`space-y-4 ${isExpanded ? 'max-w-5xl mx-auto' : ''}`}>
+          <div className={`space-y-5 ${isExpanded ? 'max-w-6xl mx-auto' : ''}`}>
             {/* OVERVIEW TAB */}
             {activeTab === 'overview' && (
               <div
                 className={
                   isExpanded
-                    ? 'grid grid-cols-1 lg:grid-cols-2 gap-5'
+                    ? 'grid grid-cols-1 lg:grid-cols-2 gap-6'
                     : 'space-y-4'
                 }
               >
-                <div className="space-y-4">
-                  <div className="rounded-2xl bg-obsidian-bg border border-obsidian-border p-4 space-y-2.5">
+                <div className="space-y-5">
+                  <div
+                    className={`rounded-2xl bg-obsidian-bg border border-obsidian-border ${ty.pad} space-y-3`}
+                  >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        Primary Impression
+                      <span className={`${ty.meta} font-medium text-slate-500 dark:text-slate-400`}>
+                        Primary Clinical Impression
                       </span>
                       <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase border ${
+                        className={`px-3 py-1 rounded-full text-xs font-semibold uppercase border ${
                           severityBadge[report.overallSeverity]
                         }`}
                       >
                         {report.overallSeverity}
                       </span>
                     </div>
-                    <p className="text-base font-semibold text-alabaster leading-snug">
+                    <p className={`${ty.headline} text-alabaster`}>
                       {report.primaryImpression}
                     </p>
-                    <div className="flex items-center justify-between text-[11px] font-mono-tabular text-slate-500 pt-2 border-t border-obsidian-border/60">
+                    <div
+                      className={`flex items-center justify-between ${ty.meta} font-mono-tabular text-slate-500 pt-3 border-t border-obsidian-border/60`}
+                    >
                       <span>{report.diagnosticConfidence}</span>
-                      <span className="text-emerald-600 dark:text-emerald-400 truncate max-w-[55%]">
+                      <span className="text-emerald-600 dark:text-emerald-400 truncate max-w-[60%]">
                         {report.reasoningEngine}
                       </span>
                     </div>
                   </div>
 
                   {report.redFlags.length > 0 && (
-                    <div className="rounded-2xl bg-rose-500/10 border border-rose-500/30 p-4 space-y-2">
-                      <div className="flex items-center gap-1.5 text-rose-600 dark:text-rose-300 text-xs font-semibold">
-                        <AlertOctagon className="w-4 h-4" />
-                        Immediate Red Flags
+                    <div
+                      className={`rounded-2xl bg-rose-500/10 border border-rose-500/30 ${ty.pad} space-y-2.5`}
+                    >
+                      <div
+                        className={`flex items-center gap-2 text-rose-600 dark:text-rose-300 ${ty.sectionTitle}`}
+                      >
+                        <AlertOctagon className="w-5 h-5 shrink-0" />
+                        Immediate Clinical Red Flags
                       </div>
-                      <ul className="space-y-1 text-xs text-rose-700 dark:text-rose-200 list-disc pl-4">
+                      <ul
+                        className={`space-y-2 ${ty.body} text-rose-700 dark:text-rose-200 list-disc pl-5`}
+                      >
                         {report.redFlags.map((flag, idx) => (
                           <li key={idx}>{flag}</li>
                         ))}
@@ -476,26 +585,30 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                   )}
                 </div>
 
-                <div className="space-y-4">
+                <div className="space-y-5">
                   {report.signalPredictions &&
                     report.signalPredictions.length > 0 && (
-                      <div className="rounded-2xl bg-obsidian-bg border border-obsidian-border p-4 space-y-3">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-alabaster">
-                          <Activity className="w-3.5 h-3.5 text-emerald-500" />
-                          Signal Classification
+                      <div
+                        className={`rounded-2xl bg-obsidian-bg border border-obsidian-border ${ty.pad} space-y-3.5`}
+                      >
+                        <div
+                          className={`flex items-center gap-2 ${ty.sectionTitle} text-alabaster`}
+                        >
+                          <Activity className="w-4 h-4 text-emerald-500" />
+                          Python Signal Classifier Output
                         </div>
-                        <div className="space-y-2.5">
+                        <div className="space-y-3">
                           {report.signalPredictions.slice(0, 4).map((pred, idx) => (
-                            <div key={idx} className="space-y-1">
-                              <div className="flex justify-between text-xs">
-                                <span className="text-alabaster">
+                            <div key={idx} className="space-y-1.5">
+                              <div className={`flex justify-between ${ty.body}`}>
+                                <span className="text-alabaster font-medium">
                                   {pred.label}
                                 </span>
                                 <span className="font-mono-tabular text-emerald-600 dark:text-emerald-400">
                                   {Math.round(pred.probability * 100)}%
                                 </span>
                               </div>
-                              <div className="h-1.5 w-full rounded-full bg-obsidian-card overflow-hidden">
+                              <div className="h-2 w-full rounded-full bg-obsidian-card overflow-hidden">
                                 <div
                                   className="h-full bg-emerald-500 rounded-full"
                                   style={{
@@ -513,28 +626,28 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                     )}
 
                   {report.contextCrossReferences.length > 0 && (
-                    <div className="space-y-2">
-                      <h3 className="text-xs font-semibold text-alabaster">
-                        Patient Context Factors
+                    <div className="space-y-3">
+                      <h3 className={`${ty.sectionTitle} text-alabaster`}>
+                        Patient History Correlation
                       </h3>
                       {report.contextCrossReferences.map((item, idx) => (
                         <div
                           key={idx}
-                          className="rounded-xl bg-obsidian-bg border border-obsidian-border p-3 space-y-1"
+                          className={`rounded-xl bg-obsidian-bg border border-obsidian-border ${ty.pad} space-y-1.5`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-medium text-alabaster">
+                            <span className={`${ty.cardTitle} text-alabaster`}>
                               {item.title}
                             </span>
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[9px] font-mono-tabular uppercase border ${
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono-tabular uppercase border ${
                                 severityBadge[item.severity]
                               }`}
                             >
                               {item.category}
                             </span>
                           </div>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                          <p className={`${ty.body} text-slate-600 dark:text-slate-300`}>
                             {item.detail}
                           </p>
                         </div>
@@ -550,24 +663,27 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
               <div
                 className={
                   isExpanded
-                    ? 'grid grid-cols-1 md:grid-cols-3 gap-4'
-                    : 'space-y-3'
+                    ? 'grid grid-cols-1 md:grid-cols-3 gap-5'
+                    : 'space-y-4'
                 }
               >
                 <DifferentialCategoryCard
                   title="Most Likely"
                   tone="emerald"
                   items={report.categorizedDifferentials.mostLikely}
+                  ty={ty}
                 />
                 <DifferentialCategoryCard
                   title="Must Not Miss"
                   tone="rose"
                   items={report.categorizedDifferentials.mustNotMiss}
+                  ty={ty}
                 />
                 <DifferentialCategoryCard
                   title="Less Likely"
                   tone="amber"
                   items={report.categorizedDifferentials.lessLikely}
+                  ty={ty}
                 />
               </div>
             )}
@@ -577,31 +693,39 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
               <div
                 className={
                   isExpanded
-                    ? 'grid grid-cols-1 lg:grid-cols-2 gap-4'
+                    ? 'grid grid-cols-1 lg:grid-cols-2 gap-6'
                     : 'space-y-4'
                 }
               >
                 {report.treatmentRecommendations.pharmacotherapy.length > 0 && (
-                  <div className="rounded-2xl bg-obsidian-bg border border-obsidian-border p-4 space-y-3">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-300">
-                      <Pill className="w-4 h-4" />
-                      Pharmacotherapy
+                  <div
+                    className={`rounded-2xl bg-obsidian-bg border border-obsidian-border ${ty.pad} space-y-3.5`}
+                  >
+                    <div
+                      className={`flex items-center gap-2 ${ty.sectionTitle} text-emerald-600 dark:text-emerald-300`}
+                    >
+                      <Pill className="w-5 h-5" />
+                      Recommended Medications &amp; Dosing
                     </div>
                     {report.treatmentRecommendations.pharmacotherapy.map(
                       (med, idx) => (
                         <div
                           key={idx}
-                          className="rounded-xl bg-obsidian-card border border-obsidian-border p-3 space-y-1"
+                          className={`rounded-xl bg-obsidian-card border border-obsidian-border ${ty.pad} space-y-2`}
                         >
-                          <div className="text-xs font-semibold text-alabaster">
+                          <div className={`${ty.cardTitle} text-alabaster`}>
                             {med.drugOrAgent}
                           </div>
-                          <p className="text-xs font-mono-tabular text-emerald-600 dark:text-emerald-300">
+                          <p
+                            className={`${ty.body} font-mono-tabular text-emerald-600 dark:text-emerald-300`}
+                          >
                             {med.regimenAndDosage}
                           </p>
                           {med.cautions && (
-                            <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                              {med.cautions}
+                            <p
+                              className={`${ty.meta} text-amber-700 dark:text-amber-300`}
+                            >
+                              Caution: {med.cautions}
                             </p>
                           )}
                         </div>
@@ -610,15 +734,21 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                   </div>
                 )}
 
-                <div className="space-y-4">
+                <div className="space-y-5">
                   {report.treatmentRecommendations.interventionalOrSurgical
                     .length > 0 && (
-                    <div className="rounded-2xl bg-obsidian-bg border border-obsidian-border p-4 space-y-2">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-violet-600 dark:text-violet-300">
-                        <Scissors className="w-4 h-4" />
-                        Interventional
+                    <div
+                      className={`rounded-2xl bg-obsidian-bg border border-obsidian-border ${ty.pad} space-y-2.5`}
+                    >
+                      <div
+                        className={`flex items-center gap-2 ${ty.sectionTitle} text-violet-600 dark:text-violet-300`}
+                      >
+                        <Scissors className="w-5 h-5" />
+                        Interventional &amp; Procedural Advice
                       </div>
-                      <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300 list-disc pl-4">
+                      <ul
+                        className={`space-y-2 ${ty.body} text-slate-700 dark:text-slate-200 list-disc pl-5`}
+                      >
                         {report.treatmentRecommendations.interventionalOrSurgical.map(
                           (step, idx) => (
                             <li key={idx}>{step}</li>
@@ -630,12 +760,18 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
 
                   {report.treatmentRecommendations.lifestyleAndMonitoring
                     .length > 0 && (
-                    <div className="rounded-2xl bg-obsidian-bg border border-obsidian-border p-4 space-y-2">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-600 dark:text-sky-300">
-                        <HeartHandshake className="w-4 h-4" />
-                        Monitoring
+                    <div
+                      className={`rounded-2xl bg-obsidian-bg border border-obsidian-border ${ty.pad} space-y-2.5`}
+                    >
+                      <div
+                        className={`flex items-center gap-2 ${ty.sectionTitle} text-sky-600 dark:text-sky-300`}
+                      >
+                        <HeartHandshake className="w-5 h-5" />
+                        Monitoring &amp; Clinical Follow-Up
                       </div>
-                      <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300 list-disc pl-4">
+                      <ul
+                        className={`space-y-2 ${ty.body} text-slate-700 dark:text-slate-200 list-disc pl-5`}
+                      >
                         {report.treatmentRecommendations.lifestyleAndMonitoring.map(
                           (tip, idx) => (
                             <li key={idx}>{tip}</li>
@@ -648,16 +784,16 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
               </div>
             )}
 
-            {/* 9-STEP & EVIDENCE TAB */}
+            {/* 9-STEP & PUBMED RAG TAB */}
             {activeTab === 'details' && (
               <div
                 className={
                   isExpanded
-                    ? 'grid grid-cols-1 lg:grid-cols-2 gap-5'
+                    ? 'grid grid-cols-1 lg:grid-cols-2 gap-6'
                     : 'space-y-4'
                 }
               >
-                <div className="rounded-2xl bg-obsidian-bg border border-obsidian-border divide-y divide-obsidian-border/70 text-xs">
+                <div className="rounded-2xl bg-obsidian-bg border border-obsidian-border divide-y divide-obsidian-border/70">
                   {(
                     [
                       ['Rate', report.systematic.rate],
@@ -673,9 +809,9 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                   ).map(([label, val]) => (
                     <div
                       key={label}
-                      className="px-3.5 py-2.5 flex justify-between gap-4"
+                      className={`px-4 py-3 flex justify-between gap-4 ${ty.body}`}
                     >
-                      <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                      <span className="text-slate-500 dark:text-slate-400 shrink-0 font-medium">
                         {label}
                       </span>
                       <span className="text-alabaster text-right font-mono-tabular">
@@ -686,23 +822,25 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
                 </div>
 
                 {report.ragEvidence.length > 0 && (
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-alabaster">
-                      <Database className="w-3.5 h-3.5 text-emerald-500" />
-                      Clinical Evidence
+                  <div className="space-y-3">
+                    <div
+                      className={`flex items-center gap-2 ${ty.sectionTitle} text-alabaster`}
+                    >
+                      <Database className="w-4 h-4 text-emerald-500" />
+                      PubMed &amp; Guideline RAG Evidence
                     </div>
                     {report.ragEvidence.map((src) => (
                       <div
                         key={src.id}
-                        className="rounded-xl bg-obsidian-bg border border-obsidian-border p-3 space-y-1"
+                        className={`rounded-xl bg-obsidian-bg border border-obsidian-border ${ty.pad} space-y-1.5`}
                       >
-                        <div className="text-xs font-medium text-alabaster">
+                        <div className={`${ty.cardTitle} text-alabaster`}>
                           {src.title}
                         </div>
-                        <p className="text-[10px] font-mono-tabular text-slate-500">
+                        <p className={`${ty.meta} font-mono-tabular text-emerald-600 dark:text-emerald-400`}>
                           {src.citation}
                         </p>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                        <p className={`${ty.body} text-slate-600 dark:text-slate-300`}>
                           {src.snippet}
                         </p>
                       </div>
@@ -716,10 +854,10 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
       </div>
 
       {/* Compact Disclaimer */}
-      <div className="shrink-0 px-4 py-2 border-t border-obsidian-border bg-obsidian-bg/60 flex items-center gap-2 text-[10px] text-slate-500">
-        <ShieldAlert className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+      <div className="shrink-0 px-4 py-2.5 border-t border-obsidian-border bg-obsidian-bg/60 flex items-center gap-2 text-xs text-slate-500">
+        <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0" />
         <span className="truncate">
-          Clinical decision-support aid only — verify with a licensed physician.
+          Clinical decision-support aid grounded in PubMed &amp; ACC/AHA/ESC guidelines — verify with a licensed physician.
         </span>
       </div>
     </div>
@@ -743,7 +881,7 @@ export const EcgAgentPanel: React.FC<EcgAgentPanelProps> = ({
           <motion.aside
             key="ecg-agent-docked"
             initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 420, opacity: 1 }}
+            animate={{ width: 430, opacity: 1 }}
             exit={{ width: 0, opacity: 0 }}
             transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
             className="shrink-0 overflow-hidden h-full"
@@ -759,12 +897,20 @@ interface DifferentialCategoryCardProps {
   title: string;
   tone: 'emerald' | 'rose' | 'amber';
   items: DifferentialItem[];
+  ty: {
+    sectionTitle: string;
+    cardTitle: string;
+    body: string;
+    meta: string;
+    pad: string;
+  };
 }
 
 const DifferentialCategoryCard: React.FC<DifferentialCategoryCardProps> = ({
   title,
   tone,
   items,
+  ty,
 }) => {
   if (items.length === 0) return null;
 
@@ -777,25 +923,23 @@ const DifferentialCategoryCard: React.FC<DifferentialCategoryCardProps> = ({
   }[tone];
 
   return (
-    <div className={`rounded-2xl border p-3.5 space-y-2.5 ${styles}`}>
-      <div className="text-[11px] font-semibold uppercase tracking-wider">
-        {title}
-      </div>
-      <div className="space-y-2">
+    <div className={`rounded-2xl border ${ty.pad} space-y-3 ${styles}`}>
+      <div className={`${ty.sectionTitle} uppercase tracking-wider`}>{title}</div>
+      <div className="space-y-3">
         {items.map((item, idx) => (
           <div
             key={idx}
-            className="rounded-xl bg-obsidian-card border border-obsidian-border p-3 space-y-1 text-alabaster"
+            className={`rounded-xl bg-obsidian-card border border-obsidian-border ${ty.pad} space-y-1.5 text-alabaster`}
           >
-            <div className="text-xs font-semibold">{item.condition}</div>
+            <div className={ty.cardTitle}>{item.condition}</div>
             {item.supportingFeatures && (
-              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+              <p className={`${ty.body} text-slate-600 dark:text-slate-300`}>
                 {item.supportingFeatures}
               </p>
             )}
             {item.distinguishingTest && (
-              <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
-                Test: {item.distinguishingTest}
+              <p className={`${ty.meta} font-medium text-emerald-700 dark:text-emerald-300`}>
+                Next Test: {item.distinguishingTest}
               </p>
             )}
           </div>
